@@ -1745,7 +1745,7 @@ void PluginRack::setStereoLink(int leftChannel, bool linked)
             resumeGate(*gate);
 }
 
-std::vector<PluginRack::PluginGate*> PluginRack::widenLinkedPair(int leftChannel)
+std::vector<PluginGate*> PluginRack::widenLinkedPair(int leftChannel)
 {
     std::vector<PluginGate*> paused;
     if (leftChannel < 0 || leftChannel >= kMaxChannels)
