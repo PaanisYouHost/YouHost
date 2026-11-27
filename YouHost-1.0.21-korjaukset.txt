@@ -1,0 +1,8 @@
+﻿YouHost 1.0.21
+2026-11-27
+
+Korjaukset
+- Stereolinkki syöttää vasemman ja oikean kanavan kerran yhteen stereopluginiin
+
+Fixes
+- A linked pair feeds left and right to one stereo plugin once, kept separate

@@ -1728,9 +1728,54 @@ void PluginRack::setStereoLink(int leftChannel, bool linked)
     const auto next = static_cast<std::uint8_t>(linked ? 1 : 0);
     if (stereoLink_[static_cast<std::size_t>(leftChannel)].exchange(next, std::memory_order_relaxed) == next)
         return;
-    // Keep the delay line. Zeroing it on a link change is the mute with no dropout.
-    std::lock_guard<std::mutex> lock(lifeLock_);
-    publishUnlocked();
+    // A plugin loaded on one mono channel is often 1/1. Linking must make it
+    // 2/2 before the next callback, or both vocals are pushed through that one
+    // mono instance in the same block and the lookahead combs them together.
+    // Gates stay paused until the new channel counts are published.
+    std::vector<PluginGate*> paused;
+    if (linked)
+        paused = widenLinkedPair(leftChannel);
+    {
+        // Keep the delay line. Zeroing it on a link change is the mute with no dropout.
+        std::lock_guard<std::mutex> lock(lifeLock_);
+        publishUnlocked();
+    }
+    for (auto* gate : paused)
+        if (gate != nullptr)
+            resumeGate(*gate);
+}
+
+std::vector<PluginRack::PluginGate*> PluginRack::widenLinkedPair(int leftChannel)
+{
+    std::vector<PluginGate*> paused;
+    if (leftChannel < 0 || leftChannel >= kMaxChannels)
+        return paused;
+    const double rate = sampleRate_ > 0.0 ? sampleRate_ : 48000.0;
+    const int block = blockSize_ > 0 ? blockSize_ : 512;
+    for (int slot = 0; slot < kSlotsPerChannel; ++slot)
+    {
+        auto plugin = model_[static_cast<std::size_t>(leftChannel)][static_cast<std::size_t>(slot)].plugin;
+        if (plugin == nullptr || plugin->instance == nullptr)
+            continue;
+        if (plugin->inputChannels >= 2 && plugin->outputChannels >= 2)
+            continue;
+        if (plugin->gate == nullptr || ! pauseGate(*plugin->gate))
+            continue;
+        paused.push_back(plugin->gate.get());
+        const auto buses = configureBuses(*plugin->instance, false);
+        if (buses.ok && buses.inputChannels >= 2 && buses.outputChannels >= 2)
+        {
+            plugin->instance->prepareToPlay(rate, block);
+            plugin->inputChannels = buses.inputChannels;
+            plugin->outputChannels = buses.outputChannels;
+            plugin->totalInputs = std::max(buses.inputChannels, buses.totalInputs);
+            plugin->totalOutputs = std::max(buses.outputChannels, buses.totalOutputs);
+            plugin->processChannels = std::max(plugin->totalInputs, plugin->totalOutputs);
+            plugin->latencySamples = clampLatencySamples(plugin->instance->getLatencySamples());
+            plugin->prepared = true;
+        }
+    }
+    return paused;
 }
 
 bool PluginRack::stereoLink(int leftChannel) const noexcept
@@ -1854,7 +1899,26 @@ void PluginRack::processOneChannel(LiveGraph& graph, int channel, float* output,
             };
             SanitizeReport leftReport;
             SanitizeReport rightReport;
-            if (extraBuses)
+            if (right != nullptr && inputs >= 2 && outputsN >= 2)
+            {
+                // One stereo process. Scratch keeps the two vocals apart and
+                // stops a lookahead from reading a sample already overwritten.
+                const int used = std::min(width, LiveGraph::kScratchCap);
+                const int calls = renderLinkedPairBlock(buffer, right, count, used, scratch, [&](float** channels, int viewWidth, int)
+                {
+                    midi.clear();
+                    juce::AudioBuffer<float> view(channels, viewWidth, count);
+                    const auto blockBegan = steadyNs();
+                    render(view);
+                    blockOnlyNs += static_cast<int>(steadyNs() - blockBegan);
+                });
+                if (calls == 1)
+                {
+                    leftReport = sanitizeAudioBlock(buffer, count);
+                    rightReport = sanitizeAudioBlock(right, count);
+                }
+            }
+            else if (extraBuses)
             {
                 // Main channels carry this block. Every extra input is silence.
                 // Extra outputs are ignored, so a sidechain cannot reach the mix.
@@ -1882,15 +1946,8 @@ void PluginRack::processOneChannel(LiveGraph& graph, int channel, float* output,
                 };
                 runExtra(buffer, outputsN >= 2 ? right : nullptr);
                 leftReport = sanitizeAudioBlock(buffer, count);
-                if (outputsN < 2 && right != nullptr)
-                {
-                    runExtra(right, nullptr);
+                if (right != nullptr)
                     rightReport = sanitizeAudioBlock(right, count);
-                }
-                else if (right != nullptr)
-                {
-                    rightReport = sanitizeAudioBlock(right, count);
-                }
             }
             else if (trueStereo)
             {
@@ -1910,11 +1967,6 @@ void PluginRack::processOneChannel(LiveGraph& graph, int channel, float* output,
                 // alias with last block's output.
                 runOne(buffer);
                 leftReport = sanitizeAudioBlock(buffer, count);
-                if (right != nullptr && width == 1)
-                {
-                    runOne(right);
-                    rightReport = sanitizeAudioBlock(right, count);
-                }
             }
             if (leftReport.nonFinite || rightReport.nonFinite)
                 noteNaN(channel, slot);

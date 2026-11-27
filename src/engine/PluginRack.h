@@ -213,6 +213,7 @@ public:
     static void destroyInstance(PluginRack* rack, juce::AudioPluginInstance* instance);
 
 private:
+    std::vector<PluginGate*> widenLinkedPair(int leftChannel);
     struct EditorWindow;
     struct LiveGraph;
     struct RealtimePool;

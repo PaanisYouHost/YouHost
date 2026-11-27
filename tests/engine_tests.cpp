@@ -5407,13 +5407,13 @@ void testReleaseChecklist()
              && checklistDoc.find("Before a gig") != std::string::npos);
     const auto versionCpp = readWorkspaceFile("src/YouHostApplication.cpp");
     const auto aboutVersion = sliceBetween(versionCpp, "getApplicationVersion()", "moreThanOneInstanceAllowed");
-    const auto notes1020 = readWorkspaceFile("YouHost-1.0.20-korjaukset.txt");
+    const auto notes1021 = readWorkspaceFile("YouHost-1.0.21-korjaukset.txt");
     item("Version label",
-         std::string(youhost::versionLabel()) == "YouHost 1.0.20"
+         std::string(youhost::versionLabel()) == "YouHost 1.0.21"
              && std::string(youhost::versionLabel()).find("Beta") == std::string::npos
-             && std::string(youhost::versionNumber()) == "1.0.20"
+             && std::string(youhost::versionNumber()) == "1.0.21"
              && youhost::kSessionFormatVersion == 7
-             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.20") != std::string::npos
+             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.21") != std::string::npos
              && readWorkspaceFile("CMakeLists.txt").find("YouHost ${PROJECT_VERSION}") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-${VERSION}-macOS.zip") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-Beta-") == std::string::npos
@@ -5422,25 +5422,25 @@ void testReleaseChecklist()
              && aboutVersion.find("YOUHOST_VERSION") != std::string::npos
              && engineSrc.find("savedWith") != std::string::npos
              && checklistDoc.find("Version label") != std::string::npos
-             && checklistDoc.find("YouHost 1.0.20") != std::string::npos
-             && checklistDoc.find("YouHost-1.0.20-macOS.zip") != std::string::npos
+             && checklistDoc.find("YouHost 1.0.21") != std::string::npos
+             && checklistDoc.find("YouHost-1.0.21-macOS.zip") != std::string::npos
              && checklistDoc.find("not marked as the newest release") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("prerelease: false") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("make_latest: false") != std::string::npos
-             && readWorkspaceFile(".github/workflows/build-macos.yml").find("2026-11-06") != std::string::npos
+             && readWorkspaceFile(".github/workflows/build-macos.yml").find("2026-11-27") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("Korjaukset") != std::string::npos
-             && readWorkspaceFile(".github/workflows/build-macos.yml").find("äänisäiettä") != std::string::npos
+             && readWorkspaceFile(".github/workflows/build-macos.yml").find("Stereolinkki") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("Tested by automated tests") == std::string::npos
-             && notes1020.size() >= 3
-             && static_cast<unsigned char>(notes1020[0]) == 0xEF
-             && static_cast<unsigned char>(notes1020[1]) == 0xBB
-             && static_cast<unsigned char>(notes1020[2]) == 0xBF
-             && notes1020.find("Korjaukset") != std::string::npos
-             && notes1020.find("äänisäiettä") != std::string::npos
-             && notes1020.find("not yet tested") == std::string::npos
-             && notes1020.find("build for testing") == std::string::npos
-             && notes1020.find("Latest") == std::string::npos
-             && notes1020.find("Beta") == std::string::npos
+             && notes1021.size() >= 3
+             && static_cast<unsigned char>(notes1021[0]) == 0xEF
+             && static_cast<unsigned char>(notes1021[1]) == 0xBB
+             && static_cast<unsigned char>(notes1021[2]) == 0xBF
+             && notes1021.find("Korjaukset") != std::string::npos
+             && notes1021.find("Stereolinkki") != std::string::npos
+             && notes1021.find("not yet tested") == std::string::npos
+             && notes1021.find("build for testing") == std::string::npos
+             && notes1021.find("Latest") == std::string::npos
+             && notes1021.find("Beta") == std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("Open session without this plugin") != std::string::npos
              && checklistDoc.find("session format stays 7") != std::string::npos);
     int coldCalls = 0;
@@ -5894,6 +5894,48 @@ void testNaNStereoAndColumns()
     CHECK(stereoCalls == 1);
     CHECK(monoCalls == 2);
     CHECK(stereoCalls < monoCalls);
+
+    constexpr int pairN = 32;
+    float pairL[pairN];
+    float pairR[pairN];
+    float keepL[pairN];
+    float keepR[pairN];
+    for (int index = 0; index < pairN; ++index)
+    {
+        pairL[index] = std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(index) / 48000.0f);
+        pairR[index] = std::sin(2.0f * 3.14159265f * 660.0f * static_cast<float>(index) / 48000.0f);
+        keepL[index] = pairL[index];
+        keepR[index] = pairR[index];
+    }
+    float scratchStore[4][pairN];
+    float* scratchPtrs[4] = { scratchStore[0], scratchStore[1], scratchStore[2], scratchStore[3] };
+    int pairCalls = 0;
+    float seenL = 0.0f;
+    float seenR = 0.0f;
+    bool samePointer = true;
+    const int rendered = youhost::renderLinkedPairBlock(pairL, pairR, pairN, 4, scratchPtrs,
+                                                        [&](float** channels, int width, int count)
+    {
+        ++pairCalls;
+        samePointer = channels[0] == channels[1];
+        seenL = channels[0][1];
+        seenR = width > 1 && channels[1] != nullptr ? channels[1][1] : seenL;
+        CHECK(width >= 2);
+        CHECK(count == pairN);
+        CHECK(channels[2][0] == 0.0f);
+        CHECK(channels[3][0] == 0.0f);
+    });
+    CHECK(rendered == 1);
+    CHECK(pairCalls == 1);
+    CHECK(! samePointer);
+    CHECK(seenL == keepL[1]);
+    CHECK(seenR == keepR[1]);
+    CHECK(seenL != seenR);
+    for (int index = 0; index < pairN; ++index)
+    {
+        CHECK(pairL[index] == keepL[index]);
+        CHECK(pairR[index] == keepR[index]);
+    }
 
     youhost::SessionChannelRecord linked;
     linked.index = 0;
@@ -7426,7 +7468,7 @@ void testStability1018()
     CHECK(center.w >= 420 && center.h >= 220);
     const auto corner = pluginNoticeCornerBox(1920, 1080);
     CHECK(corner.w >= 200 && corner.y > 900);
-    std::cout << "stability 1.0.20 scan, protect, mute, snapshot, session\n";
+    std::cout << "stability 1.0.21 scan, protect, mute, snapshot, session\n";
 }
 
 int main()

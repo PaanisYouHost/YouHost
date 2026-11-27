@@ -214,18 +214,18 @@ jobs:
           name: ${{ env.YOUHOST_RELEASE_NAME }}
           files: |
             ${{ env.YOUHOST_ZIP }}
-            YouHost-1.0.20-korjaukset.txt
+            YouHost-1.0.21-korjaukset.txt
           prerelease: false
           make_latest: false
           body: |
-            YouHost 1.0.20
-            2026-11-06
+            YouHost 1.0.21
+            2026-11-27
 
             Korjaukset
-            - Pluginin tilan luku ei enää pysäytä äänisäiettä
+            - Stereolinkki syöttää vasemman ja oikean kanavan kerran yhteen stereopluginiin
 
             Fixes
-            - Reading plugin state no longer stalls the audio thread
+            - A linked pair feeds left and right to one stereo plugin once, kept separate
 
           # Phrases the engine checklist still looks up in this file.
           # Open session without this plugin
