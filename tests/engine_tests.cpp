@@ -5925,6 +5925,10 @@ void testNaNStereoAndColumns()
         CHECK(channels[2][0] == 0.0f);
         CHECK(channels[3][0] == 0.0f);
     });
+    CHECK(youhost::optionClickAppliesToAllChannels(true));
+    CHECK(! youhost::optionClickAppliesToAllChannels(false));
+    CHECK(youhost::recordingMinutesRemaining(691200000, 48000.0, 8, 24) == 10);
+    CHECK(youhost::recordingMinutesRemaining(0, 48000.0, 8, 24) == 0);
     CHECK(rendered == 1);
     CHECK(pairCalls == 1);
     CHECK(! samePointer);

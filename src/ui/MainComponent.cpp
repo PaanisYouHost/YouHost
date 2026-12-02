@@ -1481,12 +1481,20 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
 
     meterGrid_.setClearHandler([this](int channel)
     {
+        if (optionClickAppliesToAllChannels(juce::ModifierKeys::getCurrentModifiers().isAltDown()))
+        {
+            engine_.requestClipClearAll();
+            return;
+        }
         if (engine_.clipFor(channel))
             engine_.requestClipClear(channel);
     });
     meterGrid_.setRecordHandler([this](int channel)
     {
-        requestChannelListenCycle(channel);
+        if (optionClickAppliesToAllChannels(juce::ModifierKeys::getCurrentModifiers().isAltDown()))
+            applyGlobalListen(cycleChannelListen(engine_.channelListen(channel)));
+        else
+            requestChannelListenCycle(channel);
     });
     meterGrid_.setChannelMenuHandler([this](int channel)
     {
@@ -1496,7 +1504,13 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
         });
         refresh();
     });
-    pluginPage_.setListenHandler([this](int channel) { requestChannelListenCycle(channel); });
+    pluginPage_.setListenHandler([this](int channel)
+    {
+        if (optionClickAppliesToAllChannels(juce::ModifierKeys::getCurrentModifiers().isAltDown()))
+            applyGlobalListen(cycleChannelListen(engine_.channelListen(channel)));
+        else
+            requestChannelListenCycle(channel);
+    });
     meterGrid_.setNameCommitHandler([this](int channel, juce::String name) { engine_.setChannelName(channel, name); });
     meterGrid_.setNameStepHandler([this](int channel, int direction)
     {
@@ -2982,6 +2996,23 @@ void MainComponent::timerCallback()
         // A locked card still has to notice when SoundGrid's channel list grows.
         engine_.recheckOpenChannels();
         engine_.maintainSession();
+        if (++diskPoll_ >= 10)
+        {
+            diskPoll_ = 0;
+            recordingMinutes_ = 0;
+            if (engine_.hasSession() && engine_.sessionFolder().isDirectory())
+            {
+                int channels = 0;
+                const int visible = engine_.visibleChannels();
+                for (int channel = 0; channel < visible; ++channel)
+                    if (engine_.channelListen(channel) == ChannelListen::record)
+                        ++channels;
+                recordingMinutes_ = recordingMinutesRemaining(engine_.sessionFolder().getBytesFreeOnVolume(),
+                                                              engine_.preferredSampleRate(),
+                                                              channels,
+                                                              engine_.wavBitDepth());
+            }
+        }
     }
     syncCopyProgress();
     refresh();
@@ -3275,6 +3306,8 @@ void MainComponent::paint(juce::Graphics& graphics)
         session = engine_.sessionName().toStdString();
     if (engine_.sessionIsOnInternalDisk())
         session += " disk";
+    if (recordingMinutes_ > 0)
+        session = std::to_string(recordingMinutes_) + "m " + session;
     const auto line = formatStatusLine(device, io, rate, engine_.wavBitDepthLabel().toStdString(),
                                        engine_.callbackCpuPercent(),
                                        session);

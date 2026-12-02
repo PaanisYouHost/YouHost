@@ -61,6 +61,21 @@ inline std::string formatCpuField(int percent)
     return "DSP " + digits + "%";
 }
 
+// Minutes of recording left on the disk at this rate, bit depth, and channel count.
+// 24-bit is 3 bytes, 32-bit float is 4. The audio thread does not call this.
+inline int recordingMinutesRemaining(std::int64_t freeBytes, double sampleRate, int channels, int bitsPerSample) noexcept
+{
+    if (freeBytes <= 0 || ! (sampleRate > 0.0) || channels <= 0 || bitsPerSample < 8)
+        return 0;
+    const double bytesPerSecond = sampleRate * static_cast<double>(channels) * (static_cast<double>(bitsPerSample) / 8.0);
+    if (! (bytesPerSecond > 0.0))
+        return 0;
+    const double minutes = static_cast<double>(freeBytes) / bytesPerSecond / 60.0;
+    if (minutes >= 100000.0)
+        return 99999;
+    return static_cast<int>(minutes);
+}
+
 inline std::string formatStatusLine(std::string device,
                                     std::string io,
                                     std::string rate,

@@ -223,9 +223,13 @@ jobs:
 
             Korjaukset
             - Stereolinkki syöttää vasemman ja oikean kanavan kerran yhteen stereopluginiin
+            - Optio-klikkaus tekee kanavan toiminnon kaikille kanaville
+            - Yläpalkki näyttää jäljellä olevan äänitysajan minuutteina
 
             Fixes
             - A linked pair feeds left and right to one stereo plugin once, kept separate
+            - Option-click applies a channel control to every channel
+            - The top bar shows remaining recording time in minutes
 
           # Phrases the engine checklist still looks up in this file.
           # Open session without this plugin

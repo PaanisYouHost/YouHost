@@ -164,6 +164,8 @@ private:
     std::unique_ptr<RecordLockButton> recordLock_;
     std::function<void(bool)> afterCopy_;
     bool copyWasRunning_ = false;
+    int diskPoll_ = 0;
+    int recordingMinutes_ = 0;
     bool copyFailedSeen_ = false;
     bool lockLayout_ = false;
     juce::Label latencyLabel_;
