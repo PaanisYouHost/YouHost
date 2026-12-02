@@ -262,6 +262,43 @@ inline float finiteTrimGain(float linear) noexcept
     return linear;
 }
 
+// One process of a linked pair. Left and right are copied into private scratch
+// before the plugin runs, then copied back. The plugin sees channel 0 as the
+// left vocal and channel 1 as the right vocal. It is not called again for the
+// other side, and the left vocal is not copied onto the right. Extra channels
+// (a sidechain) stay silent. In-place on the live buffers would let a lookahead
+// read a sample this block already overwrote, which is a comb.
+template <typename Process>
+inline int renderLinkedPairBlock(float* left,
+                                 float* right,
+                                 int numSamples,
+                                 int width,
+                                 float** scratch,
+                                 Process&& process)
+{
+    if (left == nullptr || right == nullptr || left == right || numSamples <= 0 || width < 2)
+        return 0;
+    if (scratch == nullptr || scratch[0] == nullptr || scratch[1] == nullptr || scratch[0] == scratch[1])
+        return 0;
+    const auto bytes = sizeof(float) * static_cast<std::size_t>(numSamples);
+    for (int index = 0; index < width; ++index)
+    {
+        float* dest = scratch[index];
+        if (dest == nullptr || dest == left || dest == right)
+            return 0;
+        if (index == 0)
+            std::memcpy(dest, left, bytes);
+        else if (index == 1)
+            std::memcpy(dest, right, bytes);
+        else
+            std::memset(dest, 0, bytes);
+    }
+    process(scratch, width, numSamples);
+    std::memcpy(left, scratch[0], bytes);
+    std::memcpy(right, scratch[1], bytes);
+    return 1;
+}
+
 // Unity gain is the bit pattern of 1 and is not applied. Any other value is a straight multiply.
 inline void applyOutputTrim(float* data, int numSamples, float linear) noexcept
 {

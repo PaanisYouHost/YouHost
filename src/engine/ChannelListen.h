@@ -145,6 +145,13 @@ inline std::vector<int> channelsForGlobalListen(const int* selected, int selecte
     return channels;
 }
 
+// Option-click on a channel control applies that control to every channel.
+// Option-drag of a plugin is a copy and is not this gesture.
+inline bool optionClickAppliesToAllChannels(bool optionDown) noexcept
+{
+    return optionDown;
+}
+
 // A channel-button click only writes the mode. It does not rebuild a graph.
 inline void applyLocalListen(int* modes, int count, int channel, int mode) noexcept
 {

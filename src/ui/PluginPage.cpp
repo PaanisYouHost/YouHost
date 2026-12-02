@@ -1127,7 +1127,12 @@ public:
             return;
         }
         if (event.eventComponent == this && meterArea_.contains(event.getPosition()) && engine_.clipFor(channel_))
-            engine_.requestClipClear(channel_);
+        {
+            if (optionClickAppliesToAllChannels(event.mods.isAltDown()))
+                engine_.requestClipClearAll();
+            else
+                engine_.requestClipClear(channel_);
+        }
         else if (event.eventComponent == this)
         {
             if (engine_.selectedChannels().size() == 1 && engine_.isChannelSelected(channel_))
