@@ -880,6 +880,23 @@ int AudioEngine::outputCount() const
     return currentConfig().routing.outputCount;
 }
 
+std::int64_t AudioEngine::recordedSampleCount() const
+{
+    if (recorder_ == nullptr)
+        return 0;
+    std::int64_t total = 0;
+    recorder_->visitRecordedTakes([&total](const RecordedTakeView* takes, int count, const RecordedTakeView* live,
+                                          const std::array<std::string, kMaxChannels>&)
+    {
+        for (int index = 0; index < count; ++index)
+            if (takes != nullptr)
+                total += takes[index].length;
+        if (live != nullptr && live->length > 0)
+            total += live->length;
+    });
+    return total;
+}
+
 float AudioEngine::rmsFor(int channel) const
 {
     if (channel < 0 || channel >= kMaxChannels)
@@ -4639,6 +4656,33 @@ void AudioEngine::toggleGroupCollapsed(int group)
     bumpDisplay();
 }
 
+void AudioEngine::nudgeCollapsedGroup(int group, int direction)
+{
+    if (group < 0 || group >= kMaxDisplayGroups || direction == 0)
+        return;
+    if (! groupCollapsed(group) || ! groupHasMembers(group))
+        return;
+    const int count = std::clamp(visibleChannels(), 0, kMaxChannels);
+    std::array<int, kMaxChannels> membership {};
+    membership.fill(-1);
+    std::array<bool, kMaxDisplayGroups> collapsed {};
+    std::array<int, kMaxDisplayGroups> place {};
+    for (int channel = 0; channel < count; ++channel)
+        membership[static_cast<std::size_t>(channel)] = channelGroup_[static_cast<std::size_t>(channel)];
+    for (int index = 0; index < kMaxDisplayGroups; ++index)
+    {
+        collapsed[static_cast<std::size_t>(index)] = groups_[static_cast<std::size_t>(index)].collapsed;
+        place[static_cast<std::size_t>(index)] = groups_[static_cast<std::size_t>(index)].place;
+    }
+    if (! nudgeCollapsedGroupPlace(group, direction, count, membership.data(), collapsed.data(), place.data()))
+        return;
+    const bool ownEdit = openOwnEdit(false);
+    groups_[static_cast<std::size_t>(group)].place = place[static_cast<std::size_t>(group)];
+    bumpDisplay();
+    noteSessionEdit();
+    closeOwnEdit(ownEdit);
+}
+
 void AudioEngine::expandAllGroups()
 {
     for (auto& group : groups_)
@@ -4684,11 +4728,15 @@ std::vector<StripItem> AudioEngine::displayStrips(int channelCount) const
     const int count = std::clamp(channelCount, 0, kMaxChannels);
     for (int channel = 0; channel < count; ++channel)
         membership[static_cast<std::size_t>(channel)] = channelGroup_[static_cast<std::size_t>(channel)];
+    std::array<int, kMaxDisplayGroups> place {};
     for (int group = 0; group < kMaxDisplayGroups; ++group)
+    {
         collapsed[static_cast<std::size_t>(group)] = groups_[static_cast<std::size_t>(group)].collapsed;
+        place[static_cast<std::size_t>(group)] = groups_[static_cast<std::size_t>(group)].place;
+    }
 
     std::vector<StripItem> items(static_cast<std::size_t>(count + kMaxDisplayGroups));
-    const int written = layoutChannelStrips(count, membership.data(), collapsed.data(), items.data(), static_cast<int>(items.size()));
+    const int written = layoutChannelStripsPlaced(count, membership.data(), collapsed.data(), place.data(), items.data(), static_cast<int>(items.size()));
     if (written < static_cast<int>(items.size()))
         items.resize(static_cast<std::size_t>(written));
     return items;
@@ -4878,6 +4926,7 @@ MixSnapshot AudioEngine::captureMixSnapshot(bool plugins)
         snapshot.groups[index].used = groups_[index].used;
         snapshot.groups[index].collapsed = groups_[index].collapsed;
         snapshot.groups[index].color = groups_[index].color;
+        snapshot.groups[index].place = groups_[index].place;
         snapshot.groups[index].name = groups_[index].name.toStdString();
     }
     if (plugins && rack_ != nullptr)
@@ -4951,6 +5000,7 @@ void AudioEngine::applyMixSnapshot(const MixSnapshot& snapshot)
         groups_[index].used = snapshot.groups[index].used;
         groups_[index].collapsed = snapshot.groups[index].collapsed;
         groups_[index].color = snapshot.groups[index].color;
+        groups_[index].place = snapshot.groups[index].place;
         groups_[index].name = juce::String::fromUTF8(snapshot.groups[index].name.c_str());
     }
     if (rack_ != nullptr)

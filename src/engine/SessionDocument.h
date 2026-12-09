@@ -32,6 +32,8 @@ struct SessionGroup
     juce::String name;
     int color = 0;
     bool collapsed = false;
+    // Visual rank of a closed group. -1 keeps the default place at its first channel.
+    int place = -1;
 };
 
 struct SessionMarker

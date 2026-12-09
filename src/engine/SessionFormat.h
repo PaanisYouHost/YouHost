@@ -148,7 +148,7 @@ inline bool knownSessionAttribute(std::string_view element, std::string_view att
         return true;
     if (listed("Slot", { "index", "bypass", "fold", "protect" }))
         return true;
-    if (listed("Group", { "index", "name", "color", "collapsed" }))
+    if (listed("Group", { "index", "name", "color", "collapsed", "place" }))
         return true;
     if (listed("Take", { "start", "length", "peaks" }))
         return true;
@@ -280,6 +280,7 @@ struct SessionGroupRecord
     std::string name;
     int color = 0;
     bool collapsed = false;
+    int place = -1;
 };
 
 struct SessionFileRecord
@@ -440,6 +441,7 @@ inline bool readSessionModel(const SessionNode& root, SessionDocumentModel& mode
             record.name = *name;
         record.color = sessionAttributeInt(group, "color", 0);
         record.collapsed = sessionAttributeBool(group, "collapsed", false);
+        record.place = sessionAttributeInt(group, "place", -1);
         model.groups.push_back(record);
     }
 
@@ -595,6 +597,8 @@ inline SessionNode writeSessionModel(const SessionDocumentModel& model)
         sessionSetAttribute(element, "name", group.name);
         sessionSetAttribute(element, "color", std::to_string(group.color));
         sessionSetAttribute(element, "collapsed", group.collapsed ? "1" : "0");
+        if (group.place >= 0)
+            sessionSetAttribute(element, "place", std::to_string(group.place));
         root.children.push_back(std::move(element));
     }
 

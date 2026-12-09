@@ -94,6 +94,7 @@ public:
     void setListenChangesEnabled(bool enabled);
     void setChannelMenuHandler(std::function<void(int channel)> handler);
     void setGroupToggleHandler(std::function<void(int group)> handler);
+    void setGroupNudgeHandler(std::function<void(int group, int direction)> handler);
     void setGroupMenuHandler(std::function<void(int group)> handler);
     void setGroupRenameHandler(std::function<void(int group)> handler);
     void setSelectHandler(std::function<void(int channel, bool extend, bool toggle)> handler);
@@ -103,6 +104,8 @@ public:
 
     void paint(juce::Graphics& graphics) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
 
 private:
     struct NameKeys;
@@ -124,6 +127,10 @@ private:
     std::function<void(int)> onRecord_;
     std::function<void(int)> onChannelMenu_;
     std::function<void(int)> onGroupToggle_;
+    std::function<void(int, int)> onGroupNudge_;
+    int dragGroup_ = -1;
+    int dragSteps_ = 0;
+    bool dragMoved_ = false;
     std::function<void(int)> onGroupMenu_;
     std::function<void(int)> onGroupRename_;
     std::function<void(int, bool, bool)> onSelect_;

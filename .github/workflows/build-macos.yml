@@ -207,6 +207,13 @@ jobs:
           path: pack
           if-no-files-found: error
 
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouHost-macOS-zip
+          path: YouHost-*-macOS.zip
+          if-no-files-found: error
+
       - name: Attach zip to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -214,22 +221,21 @@ jobs:
           name: ${{ env.YOUHOST_RELEASE_NAME }}
           files: |
             ${{ env.YOUHOST_ZIP }}
-            YouHost-1.0.21-korjaukset.txt
+            YouHost-1.0.22-korjaukset.txt
           prerelease: false
           make_latest: false
           body: |
-            YouHost 1.0.21
-            2026-11-27
+            YouHost 1.0.22
+            2026-12-09
 
-            Korjaukset
-            - Stereolinkki syöttää vasemman ja oikean kanavan kerran yhteen stereopluginiin
-            - Optio-klikkaus tekee kanavan toiminnon kaikille kanaville
-            - Yläpalkki näyttää jäljellä olevan äänitysajan minuutteina
+            Test build. Mika tests this before it is a release.
 
-            Fixes
-            - A linked pair feeds left and right to one stereo plugin once, kept separate
-            - Option-click applies a channel control to every channel
-            - The top bar shows remaining recording time in minutes
+            Changes since 1.0.21
+            - Plugin chains that fit the buffer stay on the audio thread, and that thread does not sleep while a helper runs
+            - Recorded time and disk time left are shown in hours and minutes
+            - Take over, only after the button and permission, and put back when it ends
+            - A locked recording keeps the timeline the same size
+            - A closed group can be moved left or right and opens where it was moved
 
           # Phrases the engine checklist still looks up in this file.
           # Open session without this plugin

@@ -41,6 +41,7 @@ enum class ShortcutId
     marker,
     markers,
     deleteMarker,
+    takeOver,
     count
 };
 
@@ -90,6 +91,8 @@ inline constexpr Binding kBindings[] = {
       "Delete the selected marker. Right-click a marker and choose Delete. Recording keeps going", false, 0 },
     { ShortcutId::markers, KeyKind::character, '6', 0, 0, -1, "6",
       "Open or close MARKERS", false, 0 },
+    { ShortcutId::takeOver, KeyKind::character, '7', 0, 0, -1, "7",
+      "Open Take over. Nothing changes until Take over is pressed", false, 0 },
     { ShortcutId::selectAll, KeyKind::character, 'a', 0, 1, 0, "Cmd+A",
       "Select every visible channel on the REC page and the HOST page", true, 'a' },
     { ShortcutId::selectAll, KeyKind::character, 'a', 0, 0, 0, "A",

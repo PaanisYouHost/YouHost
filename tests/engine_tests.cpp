@@ -24,7 +24,9 @@
 #include "engine/DeviceSwitch.h"
 #include "engine/SyncLost.h"
 #include "engine/GigMode.h"
+#include "engine/Takeover.h"
 #include "engine/PluginPrime.h"
+#include "engine/PluginSchedule.h"
 #include "engine/Markers.h"
 #include "engine/GroupEdit.h"
 #include "engine/EditHistory.h"
@@ -5407,13 +5409,13 @@ void testReleaseChecklist()
              && checklistDoc.find("Before a gig") != std::string::npos);
     const auto versionCpp = readWorkspaceFile("src/YouHostApplication.cpp");
     const auto aboutVersion = sliceBetween(versionCpp, "getApplicationVersion()", "moreThanOneInstanceAllowed");
-    const auto notes1021 = readWorkspaceFile("YouHost-1.0.21-korjaukset.txt");
+    const auto notes1021 = readWorkspaceFile("YouHost-1.0.22-korjaukset.txt");
     item("Version label",
-         std::string(youhost::versionLabel()) == "YouHost 1.0.21"
+         std::string(youhost::versionLabel()) == "YouHost 1.0.22"
              && std::string(youhost::versionLabel()).find("Beta") == std::string::npos
-             && std::string(youhost::versionNumber()) == "1.0.21"
+             && std::string(youhost::versionNumber()) == "1.0.22"
              && youhost::kSessionFormatVersion == 7
-             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.21") != std::string::npos
+             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.22") != std::string::npos
              && readWorkspaceFile("CMakeLists.txt").find("YouHost ${PROJECT_VERSION}") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-${VERSION}-macOS.zip") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-Beta-") == std::string::npos
@@ -5422,21 +5424,21 @@ void testReleaseChecklist()
              && aboutVersion.find("YOUHOST_VERSION") != std::string::npos
              && engineSrc.find("savedWith") != std::string::npos
              && checklistDoc.find("Version label") != std::string::npos
-             && checklistDoc.find("YouHost 1.0.21") != std::string::npos
-             && checklistDoc.find("YouHost-1.0.21-macOS.zip") != std::string::npos
+             && checklistDoc.find("YouHost 1.0.22") != std::string::npos
+             && checklistDoc.find("YouHost-1.0.22-macOS.zip") != std::string::npos
              && checklistDoc.find("not marked as the newest release") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("prerelease: false") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("make_latest: false") != std::string::npos
-             && readWorkspaceFile(".github/workflows/build-macos.yml").find("2026-11-27") != std::string::npos
-             && readWorkspaceFile(".github/workflows/build-macos.yml").find("Korjaukset") != std::string::npos
-             && readWorkspaceFile(".github/workflows/build-macos.yml").find("Stereolinkki") != std::string::npos
+             && readWorkspaceFile(".github/workflows/build-macos.yml").find("2026-12-09") != std::string::npos
+             && readWorkspaceFile(".github/workflows/build-macos.yml").find("Changes since 1.0.21") != std::string::npos
+             && readWorkspaceFile(".github/workflows/build-macos.yml").find("Take over") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("Tested by automated tests") == std::string::npos
              && notes1021.size() >= 3
              && static_cast<unsigned char>(notes1021[0]) == 0xEF
              && static_cast<unsigned char>(notes1021[1]) == 0xBB
              && static_cast<unsigned char>(notes1021[2]) == 0xBF
-             && notes1021.find("Korjaukset") != std::string::npos
-             && notes1021.find("Stereolinkki") != std::string::npos
+             && notes1021.find("Changes since 1.0.21") != std::string::npos
+             && notes1021.find("Take over") != std::string::npos
              && notes1021.find("not yet tested") == std::string::npos
              && notes1021.find("build for testing") == std::string::npos
              && notes1021.find("Latest") == std::string::npos
@@ -5929,6 +5931,14 @@ void testNaNStereoAndColumns()
     CHECK(! youhost::optionClickAppliesToAllChannels(false));
     CHECK(youhost::recordingMinutesRemaining(691200000, 48000.0, 8, 24) == 10);
     CHECK(youhost::recordingMinutesRemaining(0, 48000.0, 8, 24) == 0);
+    CHECK(youhost::formatHoursMinutes(155) == "2 h 35 min");
+    CHECK(youhost::formatHoursMinutes(0) == "0 h 0 min");
+    CHECK(youhost::recordingMinutesFromSamples(48000 * 60 * 155, 48000.0) == 155);
+    const auto diskLine = youhost::formatDiskRecordingTime(155, 400);
+    CHECK(diskLine.find("2 h 35 min") != std::string::npos);
+    CHECK(diskLine.find("6 h 40 min") != std::string::npos);
+    CHECK(diskLine.find("Recorded") != std::string::npos);
+    CHECK(diskLine.find("Disk left") != std::string::npos);
     CHECK(rendered == 1);
     CHECK(pairCalls == 1);
     CHECK(! samePointer);
@@ -6058,6 +6068,45 @@ void testBeta090()
     CHECK(folded == 2);
     CHECK(foldItems[0].kind == youhost::StripKind::groupHeader);
     CHECK(foldItems[1].channel == 3);
+    int place[youhost::kMaxDisplayGroups];
+    for (int index = 0; index < youhost::kMaxDisplayGroups; ++index)
+        place[index] = -1;
+    youhost::StripItem placedItems[8];
+    const int placed = youhost::layoutChannelStripsPlaced(4, foldMembership, foldCollapsed, place, placedItems, 8);
+    CHECK(placed == folded);
+    CHECK(placedItems[0].kind == foldItems[0].kind);
+    CHECK(placedItems[1].channel == foldItems[1].channel);
+    CHECK(youhost::nudgeCollapsedGroupPlace(0, 1, 4, foldMembership, foldCollapsed, place));
+    const int moved = youhost::layoutChannelStripsPlaced(4, foldMembership, foldCollapsed, place, placedItems, 8);
+    CHECK(moved == 2);
+    CHECK(placedItems[0].channel == 3);
+    CHECK(placedItems[1].kind == youhost::StripKind::groupHeader);
+    CHECK(placedItems[1].group == 0);
+    foldCollapsed[0] = false;
+    const int openedInPlace = youhost::layoutChannelStripsPlaced(4, foldMembership, foldCollapsed, place, placedItems, 8);
+    CHECK(openedInPlace == 5);
+    CHECK(placedItems[0].channel == 3);
+    CHECK(placedItems[1].kind == youhost::StripKind::groupHeader);
+    CHECK(placedItems[2].channel == 0);
+    foldCollapsed[0] = true;
+    CHECK(! youhost::nudgeCollapsedGroupPlace(0, 1, 4, foldMembership, foldCollapsed, place) || placedItems[0].channel == 3);
+    youhost::TakeoverSaved saved;
+    saved.wifiWasOn = true;
+    saved.wifiKnown = true;
+    saved.wifiPort = "en0";
+    saved.spotlightWasOn = true;
+    saved.timeMachineWasOn = true;
+    const auto admin = youhost::takeoverAdminScript(saved, 42, "/tmp/youhost-restore.sh");
+    CHECK(youhost::takeoverScriptLeavesBluetoothOn(admin));
+    CHECK(admin.find("mdutil -i off") != std::string::npos);
+    CHECK(admin.find("networksetup -setairportpower en0 off") != std::string::npos);
+    CHECK(! youhost::takeoverDisablesBluetooth());
+    CHECK(! youhost::processMayBeSuspended("YouHost"));
+    CHECK(! youhost::processMayBeSuspended("bluetoothd"));
+    CHECK(! youhost::processMayBeSuspended("Finder"));
+    CHECK(youhost::processMayBeSuspended("Safari"));
+    CHECK(! youhost::deviceShouldBeBlocked("DN32-USB", "DN32-USB"));
+    CHECK(youhost::deviceShouldBeBlocked("MacBook Pro", "DN32-USB"));
     CHECK(! youhost::stereoLinkBlockedByGroups(0, 4, foldMembership, 4));
     foldCollapsed[0] = false;
     const int opened = youhost::layoutChannelStrips(4, foldMembership, foldCollapsed, foldItems, 8);
@@ -6073,6 +6122,12 @@ void testBeta090()
             return std::string {};
         return source.substr(start, stop - start);
     };
+    const auto nudgeBody = sliceBetween(readWorkspaceFile("src/engine/AudioEngine.cpp"),
+                                       "void AudioEngine::nudgeCollapsedGroup",
+                                       "void AudioEngine::expandAllGroups");
+    CHECK(nudgeBody.find("publishUnlocked") == std::string::npos);
+    CHECK(nudgeBody.find("prepareToPlay") == std::string::npos);
+    CHECK(nudgeBody.find("setStereoLink") == std::string::npos);
     const auto foldBody = sliceBetween(readWorkspaceFile("src/engine/AudioEngine.cpp"),
                                        "void AudioEngine::toggleGroupCollapsed",
                                        "void AudioEngine::expandAllGroups");
@@ -6379,23 +6434,33 @@ void testBeta090()
     CHECK(processBody.find("VST3 process does not take") != std::string::npos);
     CHECK(processBody.find("the wrapper lock") != std::string::npos);
     CHECK(processBody.find("lifeLock_") == std::string::npos);
-    // The 1.0.1 workgroup pool. One channel chain stays on the audio thread,
-    // which is why four inserts on ch 1 are serial. A second channel wakes a
-    // worker. The workers share the job cursor and join the device workgroup
-    // before they process.
+    // One plugin chain stays on the audio thread. Further chains use the pool
+    // only when they do not fit in the period. The audio thread does not sleep
+    // on a helper. A share that has not started is run on the audio thread.
     const auto poolNow = sliceBetween(busSource, "void parallel(int count, PluginRack* rack)", "void runWorker(int index)");
     CHECK(poolNow.find("count == 1") != std::string::npos);
-    CHECK(poolNow.find("std::min(static_cast<int>(threads_.size()), count - 1)") != std::string::npos);
-    CHECK(poolNow.find("cursor_.fetch_add(1, std::memory_order_acq_rel)") != std::string::npos);
-    CHECK(poolNow.find("left_.store(helpers + 1") != std::string::npos);
+    CHECK(poolNow.find("parallelHelperCount") != std::string::npos);
+    CHECK(poolNow.find("done_.wait()") == std::string::npos);
+    CHECK(poolNow.find("compare_exchange_strong") != std::string::npos);
     CHECK(poolNow.find(".signal()") != std::string::npos);
-    CHECK(poolNow.find("done_.wait()") != std::string::npos);
+    CHECK(poolNow.find("cpuRelax()") != std::string::npos);
     const auto workerNow = sliceBetween(busSource, "void runWorker(int index)", "std::vector<std::unique_ptr<Worker>>");
     const auto joinAt = workerNow.find("workgroup_.join(token)");
     const auto jobAt = workerNow.find("processJob(job)");
     CHECK(joinAt != std::string::npos && jobAt != std::string::npos && joinAt < jobAt);
-    CHECK(workerNow.find("cursor_.fetch_add(1, std::memory_order_acq_rel)") != std::string::npos);
+    CHECK(workerNow.find("compare_exchange_strong") != std::string::npos);
     CHECK(workerNow.find("addCoreNs(index + 1") != std::string::npos);
+    const int period32 = youhost::bufferPeriodNs(48000.0, 32);
+    CHECK(period32 > 600000 && period32 < 700000);
+    CHECK(youhost::serialChainsFitPeriod(1, 210000, period32));
+    CHECK(youhost::serialChainsFitPeriod(2, 210000, period32));
+    CHECK(youhost::serialChainsFitPeriod(3, 210000, period32));
+    CHECK(! youhost::serialChainsFitPeriod(4, 210000, period32));
+    CHECK(! youhost::serialChainsFitPeriod(14, 210000, period32));
+    CHECK(youhost::smoothChainNs(210000, 730000) == 210000);
+    CHECK(busSource.find("serialChainsFitPeriod") != std::string::npos);
+    CHECK(busSource.find("jobHasPlugin") != std::string::npos);
+    CHECK(busSource.find("withProcessingTimeMs(periodMs * 0.45)") != std::string::npos);
     const auto joinAudio = sliceBetween(busSource, "void PluginRack::joinAudioThread()", "void PluginRack::processJob");
     CHECK(joinAudio.find("workgroup_.join(audioToken_)") != std::string::npos);
     CHECK(processBody.find("joinAudioThread()") != std::string::npos);
@@ -6403,15 +6468,9 @@ void testBeta090()
     CHECK(busSource.find("return std::clamp(cores - 1, 0, 7);") != std::string::npos);
     CHECK(busSource.find("withPeriodMs(periodMs)") != std::string::npos);
     CHECK(busSource.find("withApproximateAudioProcessingTime(samplesPerFrame, sampleRate)") != std::string::npos);
-    auto helpersForChains = [](int chains, int workers)
-    {
-        if (chains <= 1 || workers <= 0)
-            return 0;
-        return std::min(workers, chains - 1);
-    };
-    CHECK(helpersForChains(1, 7) == 0);
-    CHECK(helpersForChains(4, 7) == 3);
-    CHECK(helpersForChains(12, 7) == 7);
+    CHECK(youhost::parallelHelperCount(1, 7) == 0);
+    CHECK(youhost::parallelHelperCount(4, 7) == 3);
+    CHECK(youhost::parallelHelperCount(12, 7) == 7);
     CHECK(busSource.find("scheduleDeferredEditor") != std::string::npos);
     const auto finishLoad = sliceBetween(busSource, "void PluginRack::finishLoad", "void PluginRack::silencePublished");
     CHECK(finishLoad.find("scheduleDeferredEditor") != std::string::npos);

@@ -226,4 +226,208 @@ inline PlannedGroup planNewGroup(bool hasSelection, int freeSlot, std::string_vi
     return plan;
 }
 
+// Channel keys use a stride of 64. A group rank sits in a gap, so a closed
+// group can move left or right without reordering the channels themselves.
+inline int channelStripKey(int channel) noexcept
+{
+    return channel * 64 + 32;
+}
+
+inline int defaultGroupStripKey(int firstMember) noexcept
+{
+    return firstMember * 64;
+}
+
+// Same strips as layoutChannelStrips when every group place is -1.
+// A non-negative place is the group's sort key. Members of an open group
+// follow that header, so the group opens where it was parked.
+inline int layoutChannelStripsPlaced(int channelCount,
+                                     const int* groupOf,
+                                     const bool* collapsed,
+                                     const int* groupPlace,
+                                     StripItem* out,
+                                     int outCapacity)
+{
+    if (channelCount < 0)
+        channelCount = 0;
+    if (channelCount > 128)
+        channelCount = 128;
+
+    struct Node
+    {
+        int key = 0;
+        int group = -1;
+        int channel = -1;
+        bool header = false;
+    };
+    Node nodes[128 + kMaxDisplayGroups];
+    int nodesCount = 0;
+    int firstMember[kMaxDisplayGroups];
+    for (int group = 0; group < kMaxDisplayGroups; ++group)
+        firstMember[group] = -1;
+    for (int channel = 0; channel < channelCount; ++channel)
+    {
+        const int group = groupOf != nullptr ? groupOf[static_cast<std::size_t>(channel)] : -1;
+        if (group >= 0 && group < kMaxDisplayGroups && firstMember[group] < 0)
+            firstMember[group] = channel;
+    }
+
+    bool seen[kMaxDisplayGroups] = {};
+    for (int channel = 0; channel < channelCount; ++channel)
+    {
+        const int group = groupOf != nullptr ? groupOf[static_cast<std::size_t>(channel)] : -1;
+        if (group < 0 || group >= kMaxDisplayGroups)
+        {
+            nodes[nodesCount++] = { channelStripKey(channel), -1, channel, false };
+            continue;
+        }
+        if (seen[group])
+            continue;
+        seen[group] = true;
+        int key = defaultGroupStripKey(firstMember[group]);
+        if (groupPlace != nullptr && groupPlace[group] >= 0)
+            key = groupPlace[group];
+        nodes[nodesCount++] = { key, group, -1, true };
+    }
+
+    for (int index = 1; index < nodesCount; ++index)
+    {
+        const Node item = nodes[index];
+        int hole = index;
+        while (hole > 0 && nodes[hole - 1].key > item.key)
+        {
+            nodes[hole] = nodes[hole - 1];
+            --hole;
+        }
+        nodes[hole] = item;
+    }
+
+    int written = 0;
+    const auto push = [&](StripItem item)
+    {
+        if (out != nullptr && written < outCapacity)
+            out[written] = item;
+        ++written;
+    };
+    for (int index = 0; index < nodesCount; ++index)
+    {
+        const Node& node = nodes[index];
+        if (! node.header)
+        {
+            push({ StripKind::channel, node.channel, -1 });
+            continue;
+        }
+        push({ StripKind::groupHeader, -1, node.group });
+        const bool fold = collapsed != nullptr && collapsed[node.group];
+        if (fold)
+            continue;
+        for (int member = 0; member < channelCount; ++member)
+        {
+            if (groupOf != nullptr && groupOf[static_cast<std::size_t>(member)] == node.group)
+                push({ StripKind::channel, member, node.group });
+        }
+    }
+    return written;
+}
+
+// Move a closed group one step left (direction < 0) or right. An open group
+// stays put. Channels keep their order. The new place is written into groupPlace.
+inline bool nudgeCollapsedGroupPlace(int group,
+                                     int direction,
+                                     int channelCount,
+                                     const int* groupOf,
+                                     const bool* collapsed,
+                                     int* groupPlace) noexcept
+{
+    if (groupPlace == nullptr || group < 0 || group >= kMaxDisplayGroups || direction == 0)
+        return false;
+    if (collapsed == nullptr || ! collapsed[group])
+        return false;
+    if (channelCount < 0)
+        channelCount = 0;
+    if (channelCount > 128)
+        channelCount = 128;
+
+    struct Node
+    {
+        int key = 0;
+        int group = -1;
+        bool header = false;
+    };
+    Node nodes[128 + kMaxDisplayGroups];
+    int nodesCount = 0;
+    int firstMember[kMaxDisplayGroups];
+    for (int index = 0; index < kMaxDisplayGroups; ++index)
+        firstMember[index] = -1;
+    for (int channel = 0; channel < channelCount; ++channel)
+    {
+        const int memberGroup = groupOf != nullptr ? groupOf[static_cast<std::size_t>(channel)] : -1;
+        if (memberGroup >= 0 && memberGroup < kMaxDisplayGroups && firstMember[memberGroup] < 0)
+            firstMember[memberGroup] = channel;
+    }
+    if (firstMember[group] < 0)
+        return false;
+
+    bool seen[kMaxDisplayGroups] = {};
+    for (int channel = 0; channel < channelCount; ++channel)
+    {
+        const int memberGroup = groupOf != nullptr ? groupOf[static_cast<std::size_t>(channel)] : -1;
+        if (memberGroup < 0 || memberGroup >= kMaxDisplayGroups)
+        {
+            nodes[nodesCount++] = { channelStripKey(channel), -1, false };
+            continue;
+        }
+        if (seen[memberGroup])
+            continue;
+        seen[memberGroup] = true;
+        int key = defaultGroupStripKey(firstMember[memberGroup]);
+        if (groupPlace[memberGroup] >= 0)
+            key = groupPlace[memberGroup];
+        nodes[nodesCount++] = { key, memberGroup, true };
+    }
+    for (int index = 1; index < nodesCount; ++index)
+    {
+        const Node item = nodes[index];
+        int hole = index;
+        while (hole > 0 && nodes[hole - 1].key > item.key)
+        {
+            nodes[hole] = nodes[hole - 1];
+            --hole;
+        }
+        nodes[hole] = item;
+    }
+
+    int index = -1;
+    for (int cursor = 0; cursor < nodesCount; ++cursor)
+    {
+        if (nodes[cursor].header && nodes[cursor].group == group)
+        {
+            index = cursor;
+            break;
+        }
+    }
+    if (index < 0)
+        return false;
+    const int dest = index + (direction < 0 ? -1 : 1);
+    if (dest < 0 || dest >= nodesCount)
+        return false;
+
+    int stayKey[128 + kMaxDisplayGroups];
+    int stayCount = 0;
+    for (int cursor = 0; cursor < nodesCount; ++cursor)
+        if (cursor != index)
+            stayKey[stayCount++] = nodes[cursor].key;
+    const int left = dest > 0 ? stayKey[dest - 1] : (stayCount > 0 ? stayKey[0] - 64 : 0);
+    const int right = dest < nodesCount - 1 ? stayKey[dest] : (stayCount > 0 ? stayKey[stayCount - 1] + 64 : 64);
+    int mid = left + (right - left) / 2;
+    if (mid <= left)
+        mid = left + 1;
+    if (mid >= right)
+        mid = right - 1;
+    if (mid <= left || mid >= right)
+        return false;
+    groupPlace[group] = mid;
+    return true;
+}
+
 } // namespace youhost

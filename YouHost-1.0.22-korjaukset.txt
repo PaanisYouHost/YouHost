@@ -1,0 +1,11 @@
+﻿YouHost 1.0.22
+2026-12-09
+
+Test build for Mika Paananen. Not a release. Nothing here is marked as verified.
+
+Changes since 1.0.21
+- Plugin chains that fit the buffer stay on the audio thread, and that thread does not sleep while a helper runs
+- Recorded time and disk time left are shown in hours and minutes
+- Take over, only after the button and permission, and put back when it ends
+- A locked recording keeps the timeline the same size
+- A closed group can be moved left or right and opens where it was moved

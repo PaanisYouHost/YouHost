@@ -300,6 +300,11 @@ void MeterGrid::setGroupToggleHandler(std::function<void(int group)> handler)
     onGroupToggle_ = std::move(handler);
 }
 
+void MeterGrid::setGroupNudgeHandler(std::function<void(int group, int direction)> handler)
+{
+    onGroupNudge_ = std::move(handler);
+}
+
 void MeterGrid::setGroupMenuHandler(std::function<void(int group)> handler)
 {
     onGroupMenu_ = std::move(handler);
@@ -742,16 +747,16 @@ void MeterGrid::mouseDown(const juce::MouseEvent& event)
 
     if (hit.header)
     {
+        dragGroup_ = hit.group;
+        dragSteps_ = 0;
+        dragMoved_ = false;
         if (event.getNumberOfClicks() >= 2)
         {
             if (onGroupToggle_ != nullptr)
                 onGroupToggle_(hit.group);
             if (onGroupRename_ != nullptr)
                 onGroupRename_(hit.group);
-        }
-        else if (onGroupToggle_ != nullptr)
-        {
-            onGroupToggle_(hit.group);
+            dragGroup_ = -1;
         }
     }
     else if (hit.name && event.getNumberOfClicks() >= 2)
@@ -767,6 +772,46 @@ void MeterGrid::mouseDown(const juce::MouseEvent& event)
         onSelect_(hit.channel, false, false);
     else if (! hit.header && onSelect_ != nullptr)
         onSelect_(-1, false, false);
+}
+
+void MeterGrid::mouseDrag(const juce::MouseEvent& event)
+{
+    if (dragGroup_ < 0 || onGroupNudge_ == nullptr)
+        return;
+    bool collapsed = false;
+    for (const auto& cell : cells_)
+    {
+        if (cell.header && cell.group == dragGroup_)
+        {
+            collapsed = cell.collapsed;
+            break;
+        }
+    }
+    if (! collapsed)
+        return;
+    const float step = std::max(24.0f, metrics_.headerWidth * 0.6f);
+    const int moved = static_cast<int>(std::floor(event.getDistanceFromDragStartX() / step));
+    while (moved > dragSteps_)
+    {
+        onGroupNudge_(dragGroup_, 1);
+        ++dragSteps_;
+        dragMoved_ = true;
+    }
+    while (moved < dragSteps_)
+    {
+        onGroupNudge_(dragGroup_, -1);
+        --dragSteps_;
+        dragMoved_ = true;
+    }
+}
+
+void MeterGrid::mouseUp(const juce::MouseEvent& event)
+{
+    if (dragGroup_ >= 0 && ! dragMoved_ && event.getNumberOfClicks() < 2 && onGroupToggle_ != nullptr)
+        onGroupToggle_(dragGroup_);
+    dragGroup_ = -1;
+    dragSteps_ = 0;
+    dragMoved_ = false;
 }
 
 } // namespace youhost

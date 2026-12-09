@@ -15,6 +15,7 @@ Two basic rules
 
 What's new
 ----------
+- 1.0.22: Plugin chains that fit the buffer stay on the audio thread, and the audio thread does not sleep while a helper runs. The transport shows recorded time and disk time left, as hours and minutes. Take over (7, and the Windows menu after Markers) is offered after a session is created and changes the Mac only after you press it. A locked recording does not change the timeline size. A closed group can be dragged left or right and opens where you left it.
 - 1.0.17: While a card is open, YouHost joins that card's audio workgroup and turns App Nap and idle sleep off. A plugin is warmed up with silent blocks before it is heard, which does not add latency. GIG lists Spotlight, Time Machine, updates, Wi-Fi, and Bluetooth, each with one hint. The big SYNC LOST button opens an explanation, and OK closes it completely. A small blinking box appears only when the card comes back by itself. A plugin window that fails says what happened and what to do, and the slot shows the same short note.
 - 1.0.6: a channel with no input, and any channel past the card, does not run its plugins. The DSP meter follows the audio callback, and a dropout line names the slowest plugin. Choosing any plugin loads it in any slot. If that plugin crashed last time, the slot shows a small note: this plugin crashed last time. The crash journal keeps older crashes. A stall on the message thread does not bypass the plugins, and a card that briefly reports fewer channels keeps the plugins on the channels that were open. A plugin window opens at the plugin's own size and scale. A VST3 window on the Mac uses the same point size as its Audio Unit. The Retina backing scale is not applied a second time. Clicks land on the control that is drawn. A mono VST3 settles its buses once at load. The audio block does not renegotiate them. Every load, including an Audio Unit that does not open, is written to the log with its format and slot. A one-input, two-output device runs plugins only on the channel that has the input. Built-in audio at buffer 32 can log a late wakeup while DSP stays under 100. That reading is a weak baseline for plugin speed. 1.0.7: the device callback does not hold its lock while a plugin runs, a mono plugin is processed in place, and Core Audio gives the callback the whole buffer period.
 - 1.0.5: VST3 plugins are prepared on the message thread and processed only on the audio thread, the same way as an Audio Unit. A plugin that reports silence during load stays loaded. Opening an editor does not pause the plugin, so audio and recording keep going.
@@ -35,7 +36,7 @@ What's new
 ----------------------------------
 - Quit other apps.
 - Pause cloud sync.
-- Turn Wi-Fi and Bluetooth off.
+- Turn Wi-Fi off. Leave Bluetooth on if you use a Bluetooth keyboard or mouse.
 - Turn notifications off, or turn Focus on.
 - Plug in the power adapter. Disable sleep.
 - Close unused plugin servers.
@@ -43,6 +44,7 @@ What's new
 - Waves LV1: lower the SoundGrid driver buffer and the network buffer (e.g. 12 ms → 3.6 ms).
 - Don't scan plugins during a show.
 - GIG opens the gig check: workgroup, App Nap, sleep, and heavy background tasks.
+- Take over (7) is offered after a session is created, and it is also in the Windows menu after Markers. Nothing changes until you press Take over and allow the administrator password. Other apps are hidden and asked to quit, other audio devices are blocked, Spotlight, Time Machine, updates, App Nap, and power saving turn off, and Wi-Fi turns off. Bluetooth stays on. Restore, quit, or a crash puts the Mac back. Recording is not stopped.
 
 3. Audio card and settings
 --------------------------
@@ -59,7 +61,8 @@ What's new
 - Record arms, Play/Space starts, Cmd+Space records immediately.
 - Cmd+Space only works if Spotlight is not using that shortcut.
 - Each channel is recorded as its own mono WAV: channel_name_take.wav, e.g. 1_BD_1.wav.
-- Record lock (padlock next to Record): click to arm it, even before the take. While locked, Stop, Space, Record, New, Open, Import, device/sample rate/buffer changes and REC/HOST/OFF are blocked. Only another click on the padlock unlocks it. Red = locked (RECORDING LOCKED).
+- Record lock (padlock next to Record): click to arm it, even before the take. While locked, Stop, Space, Record, New, Open, Import, device/sample rate/buffer changes and REC/HOST/OFF are blocked. Only another click on the padlock unlocks it. Red = locked (RECORDING LOCKED). The timeline keeps its size.
+- The transport shows how much has been recorded and how much recording time is left on the disk, in hours and minutes, for example 2 h 35 min.
 - Changing a channel mode while recording asks twice.
 - If recording doesn't start, you get an alert and the reason is written to youhost.log.
 
@@ -83,7 +86,7 @@ What's new
 ---------
 - Select channels (click, Shift+click, Cmd+click, Cmd+A).
 - Cmd+G or the Group button: name + colour, Enter creates and folds the group.
-- Click the group bar to open it. Double-click it to rename.
+- Click the group bar to open it. Double-click it to rename. Drag a closed group left or right so it does not sit between channels. It opens where you left it.
 - Groups are visual by default and do not affect audio or recording. Exception: with LATENCY set to Per group, delay is aligned per group.
 
 7. Markers
@@ -128,6 +131,7 @@ Key                   Action
 4                     CPU
 5                     LATENCY
 6                     MARKERS
+7                     Take over
 S                     Scanner (SCAN)
 Space                 Play / Stop
 Cmd+Space             Record immediately

@@ -21,6 +21,7 @@ struct MixSnapshot
         bool used = false;
         bool collapsed = false;
         int color = 0;
+        int place = -1;
         std::string name;
     };
 
@@ -67,6 +68,7 @@ inline bool mixFieldsEqual(const MixSnapshot& left, const MixSnapshot& right) no
         if (left.groups[index].used != right.groups[index].used
             || left.groups[index].collapsed != right.groups[index].collapsed
             || left.groups[index].color != right.groups[index].color
+            || left.groups[index].place != right.groups[index].place
             || left.groups[index].name != right.groups[index].name)
             return false;
     }

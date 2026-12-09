@@ -519,6 +519,8 @@ private:
     float* jobPartners_[kMaxChannels] {};
     LiveGraph* jobGraph_ = nullptr;
     int jobSamples_ = 0;
+    // Smoothed cost of one plugin chain. The audio thread reads and writes it.
+    int chainNsEma_ = 0;
     int editorCloseTries_[kMaxChannels][kSlotsPerChannel] {};
 
     std::array<std::array<std::unique_ptr<EditorWindow>, kSlotsPerChannel>, kMaxChannels> editors_ {};

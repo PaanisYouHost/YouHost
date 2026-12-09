@@ -88,6 +88,7 @@ public:
     bool offlineTemplate() const noexcept { return offlineTemplate_; }
     void setOfflineTemplate(bool offline);
     double preferredSampleRate() const noexcept { return preferredRate_; }
+    std::int64_t recordedSampleCount() const;
     int preferredBuffer() const noexcept { return preferredBuffer_; }
     void setPreferredSampleRate(double rate);
     void setPreferredBuffer(int samples);
@@ -211,6 +212,8 @@ public:
     bool groupCollapsed(int group) const;
     bool groupHasMembers(int group) const;
     void toggleGroupCollapsed(int group);
+    // Closed groups only. Moves the header one step left or right. Visual only.
+    void nudgeCollapsedGroup(int group, int direction);
     void expandAllGroups();
     void hideGroupedChannels();
     bool groupsAreExpanded() const;

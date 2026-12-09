@@ -5,6 +5,7 @@
 #include "engine/QuitGuard.h"
 #include "engine/PluginBridge.h"
 #include "engine/VersionLabel.h"
+#include "engine/Takeover.h"
 #include "engine/PluginCatalogue.h"
 #include "ui/MainComponent.h"
 #include "ui/Theme.h"
@@ -98,6 +99,7 @@ void YouHostApplication::initialise(const juce::String& commandLine)
     settings_ = std::make_unique<AppSettings>();
     noteQuitLogPath(hostLogFile(*settings_).getFullPathName().toRawUTF8());
     installCommandQuitMonitor();
+    restoreTakeoverIfAbandoned();
     engine_ = std::make_unique<AudioEngine>(*settings_);
 
     juce::RuntimePermissions::request(juce::RuntimePermissions::recordAudio,
@@ -148,6 +150,7 @@ void YouHostApplication::shutdown()
         return;
     }
 
+    releaseTakeover();
     if (engine_ != nullptr)
         engine_->prepareForQuit();
     mainWindow_.reset();
