@@ -32,30 +32,6 @@
 namespace youhost
 {
 
-class RecordLockBar : public juce::Component
-{
-public:
-    RecordLockBar()
-    {
-        setInterceptsMouseClicks(false, false);
-    }
-
-    void paint(juce::Graphics& graphics) override
-    {
-        graphics.setColour(juce::Colour(kRecordLockLocked));
-        graphics.fillRoundedRectangle(getLocalBounds().toFloat(), 8.0f);
-        graphics.setColour(juce::Colours::white);
-        graphics.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
-        graphics.drawText("RECORDING LOCKED", getLocalBounds(), juce::Justification::centred, true);
-    }
-};
-
-} // namespace youhost
-
-namespace youhost
-{
-
-
 void showSessionRateNotice(AudioEngine& engine)
 {
     const auto notice = engine.takeSessionRateNotice();
@@ -1305,8 +1281,6 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     addAndMakeVisible(leftScale_);
     addAndMakeVisible(rightScale_);
     addAndMakeVisible(timeline_);
-    recordLockBar_ = std::make_unique<RecordLockBar>();
-    addChildComponent(*recordLockBar_);
     addAndMakeVisible(pluginPage_);
     addAndMakeVisible(recorderButton_);
     addAndMakeVisible(pluginsButton_);
@@ -3189,8 +3163,12 @@ void MainComponent::refresh()
         resized();
     }
     const bool armedLock = engine_.recordLockArmed();
-    lockLayout_ = engine_.recordingLocked();
-    placeRecordLockBar();
+    const bool lockedNow = engine_.recordingLocked();
+    if (lockedNow != lockLayout_)
+        repaint(transportRowArea_);
+    lockLayout_ = lockedNow;
+    diskTimeLabel_.setColour(juce::Label::textColourId,
+                             lockedNow ? juce::Colour(kRecordLockLocked) : theme::text);
     const bool fileOk = recordActionAllowed(RecordDisrupt::newSession, recording, armedLock);
     newButton_.setEnabled(fileOk);
     openButton_.setEnabled(fileOk);
@@ -3394,6 +3372,15 @@ void MainComponent::paint(juce::Graphics& graphics)
     graphics.setFont(statusFont_);
     graphics.drawText(juce::String(line), statusArea_, juce::Justification::centredLeft, false);
 
+    if (engine_.recordingLocked() && lockTextArea_.getWidth() > 8)
+    {
+        graphics.setColour(juce::Colour(kRecordLockLocked));
+        graphics.fillRoundedRectangle(lockTextArea_.toFloat(), 8.0f);
+        graphics.setColour(juce::Colours::white);
+        graphics.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
+        graphics.drawText("RECORDING LOCKED", lockTextArea_, juce::Justification::centred, true);
+    }
+
     if (! engine_.microphoneGranted())
     {
         graphics.setColour(juce::Colour(0xff3a2a22));
@@ -3542,6 +3529,7 @@ void MainComponent::resized()
     markerButton_.setBounds(transport.removeFromRight(96).reduced(2, kTransportControlInsetY));
     constexpr int transportWidth = 72 + 64 + 64 + 72 + 84 + kRecordLockButtonWidth + 8 + 148;
     auto cluster = transport.withSizeKeepingCentre(transportWidth, transport.getHeight());
+    const auto clusterBox = cluster;
     prevButton_.setBounds(cluster.removeFromLeft(72).reduced(2, kTransportControlInsetY));
     nextButton_.setBounds(cluster.removeFromLeft(64).reduced(2, kTransportControlInsetY));
     stopButton_.setBounds(cluster.removeFromLeft(64).reduced(2, kTransportControlInsetY));
@@ -3556,6 +3544,12 @@ void MainComponent::resized()
         const int clusterLeft = transportRowArea_.getCentreX() - transportWidth / 2;
         auto disk = transportRowArea_.withWidth(juce::jmax(0, clusterLeft - transportRowArea_.getX() - 8));
         diskTimeLabel_.setBounds(disk.reduced(0, 6));
+        const int gapLeft = clusterBox.getRight() + 8;
+        const int gapRight = markerButton_.getX() - 4;
+        lockTextArea_ = juce::Rectangle<int>(gapLeft,
+                                             transportRowArea_.getY() + 4,
+                                             std::max(0, gapRight - gapLeft),
+                                             std::max(0, transportRowArea_.getHeight() - 8));
     }
 
     if (armHintVisible_)
@@ -3632,7 +3626,6 @@ void MainComponent::resized()
         bridgeArea_ = {};
         pluginPage_.setBounds(area);
     }
-    placeRecordLockBar();
     if (syncOverlay_.isVisible())
         placeSyncOverlay();
     if (pluginNotice_.isVisible())
@@ -3640,24 +3633,6 @@ void MainComponent::resized()
     if (syncDialog_.isVisible())
         placeSyncDialog();
     repaint();
-}
-
-void MainComponent::placeRecordLockBar()
-{
-    if (recordLockBar_ == nullptr)
-        return;
-    // The timeline bounds are already set and do not depend on the lock.
-    // This bar is drawn on top of the timeline's top edge, so locking does not resize it.
-    if (! engine_.recordingLocked() || timeline_.getHeight() < 1)
-    {
-        recordLockArea_ = {};
-        recordLockBar_->setVisible(false);
-        return;
-    }
-    recordLockArea_ = timeline_.getBounds().withHeight(std::min(36, timeline_.getHeight()));
-    recordLockBar_->setBounds(recordLockArea_);
-    recordLockBar_->setVisible(true);
-    recordLockBar_->toFront(false);
 }
 
 void MainComponent::placePluginNotice()
