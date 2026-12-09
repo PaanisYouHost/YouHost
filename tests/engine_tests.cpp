@@ -5411,11 +5411,11 @@ void testReleaseChecklist()
     const auto aboutVersion = sliceBetween(versionCpp, "getApplicationVersion()", "moreThanOneInstanceAllowed");
     const auto notes1021 = readWorkspaceFile("YouHost-1.0.22-korjaukset.txt");
     item("Version label",
-         std::string(youhost::versionLabel()) == "YouHost 1.0.22"
+         std::string(youhost::versionLabel()) == "YouHost 1.0.23"
              && std::string(youhost::versionLabel()).find("Beta") == std::string::npos
-             && std::string(youhost::versionNumber()) == "1.0.22"
+             && std::string(youhost::versionNumber()) == "1.0.23"
              && youhost::kSessionFormatVersion == 7
-             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.22") != std::string::npos
+             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.23") != std::string::npos
              && readWorkspaceFile("CMakeLists.txt").find("YouHost ${PROJECT_VERSION}") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-${VERSION}-macOS.zip") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-Beta-") == std::string::npos
@@ -5424,8 +5424,8 @@ void testReleaseChecklist()
              && aboutVersion.find("YOUHOST_VERSION") != std::string::npos
              && engineSrc.find("savedWith") != std::string::npos
              && checklistDoc.find("Version label") != std::string::npos
-             && checklistDoc.find("YouHost 1.0.22") != std::string::npos
-             && checklistDoc.find("YouHost-1.0.22-macOS.zip") != std::string::npos
+             && checklistDoc.find("YouHost 1.0.23") != std::string::npos
+             && checklistDoc.find("YouHost-1.0.23-macOS.zip") != std::string::npos
              && checklistDoc.find("not marked as the newest release") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("prerelease: false") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("make_latest: false") != std::string::npos

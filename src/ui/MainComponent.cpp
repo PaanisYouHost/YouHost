@@ -1308,6 +1308,7 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     addAndMakeVisible(saveAsButton_);
     addAndMakeVisible(dropoutsButton_);
     addAndMakeVisible(markersButton_);
+    addAndMakeVisible(takeoverButton_);
     addAndMakeVisible(markerButton_);
     addAndMakeVisible(setupButton_);
     addAndMakeVisible(latencyButton_);
@@ -3500,7 +3501,7 @@ void MainComponent::resized()
     allButton_.setBounds(views.removeFromLeft(40).reduced(0, 2));
     views.removeFromLeft(4);
     hideButton_.setBounds(views.removeFromLeft(48).reduced(0, 2));
-    takeoverButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
+    takeoverButton_.setBounds(views.removeFromRight(148).reduced(0, 2));
     views.removeFromRight(4);
     markersButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
     views.removeFromRight(4);
