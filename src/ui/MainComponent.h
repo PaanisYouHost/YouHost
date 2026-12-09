@@ -153,7 +153,7 @@ private:
     juce::TextButton setupButton_ { "Audio setup" };
     juce::TextButton latencyButton_ { "5 LATENCY" };
     juce::TextButton markersButton_ { "6 MARKERS" };
-    juce::TextButton takeoverButton_ { "TAKE OVER" };
+    juce::TextButton takeoverButton_ { "7 TAKE OVER" };
     juce::TextButton markerButton_ { "MARKER" };
     SyncLostOverlay syncOverlay_;
     PluginNoticeOverlay pluginNotice_;

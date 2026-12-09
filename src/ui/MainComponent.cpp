@@ -32,7 +32,6 @@
 namespace youhost
 {
 
-
 void showSessionRateNotice(AudioEngine& engine)
 {
     const auto notice = engine.takeSessionRateNotice();
@@ -1308,6 +1307,7 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     addAndMakeVisible(saveAsButton_);
     addAndMakeVisible(dropoutsButton_);
     addAndMakeVisible(markersButton_);
+    addAndMakeVisible(takeoverButton_);
     addAndMakeVisible(markerButton_);
     addAndMakeVisible(setupButton_);
     addAndMakeVisible(latencyButton_);
@@ -3163,7 +3163,12 @@ void MainComponent::refresh()
         resized();
     }
     const bool armedLock = engine_.recordLockArmed();
-    lockLayout_ = engine_.recordingLocked();
+    const bool lockedNow = engine_.recordingLocked();
+    if (lockedNow != lockLayout_)
+        repaint(transportRowArea_);
+    lockLayout_ = lockedNow;
+    diskTimeLabel_.setColour(juce::Label::textColourId,
+                             lockedNow ? juce::Colour(kRecordLockLocked) : theme::text);
     const bool fileOk = recordActionAllowed(RecordDisrupt::newSession, recording, armedLock);
     newButton_.setEnabled(fileOk);
     openButton_.setEnabled(fileOk);
@@ -3367,6 +3372,15 @@ void MainComponent::paint(juce::Graphics& graphics)
     graphics.setFont(statusFont_);
     graphics.drawText(juce::String(line), statusArea_, juce::Justification::centredLeft, false);
 
+    if (engine_.recordingLocked() && lockTextArea_.getWidth() > 8)
+    {
+        graphics.setColour(juce::Colour(kRecordLockLocked));
+        graphics.fillRoundedRectangle(lockTextArea_.toFloat(), 8.0f);
+        graphics.setColour(juce::Colours::white);
+        graphics.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
+        graphics.drawText("RECORDING LOCKED", lockTextArea_, juce::Justification::centred, true);
+    }
+
     if (! engine_.microphoneGranted())
     {
         graphics.setColour(juce::Colour(0xff3a2a22));
@@ -3378,15 +3392,6 @@ void MainComponent::paint(juce::Graphics& graphics)
                                 bannerArea_.reduced(12, 4).withTrimmedRight(96),
                                 juce::Justification::centredLeft,
                                 2);
-    }
-
-    if (engine_.recordingLocked() && ! transportRowArea_.isEmpty())
-    {
-        graphics.setColour(juce::Colour(kRecordLockLocked).withAlpha(0.92f));
-        graphics.fillRect(transportRowArea_);
-        graphics.setColour(juce::Colours::white);
-        graphics.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-        graphics.drawText("RECORDING LOCKED", lockTextArea_, juce::Justification::centredLeft, true);
     }
 
     if (! recordArmArea_.isEmpty())
@@ -3500,7 +3505,7 @@ void MainComponent::resized()
     allButton_.setBounds(views.removeFromLeft(40).reduced(0, 2));
     views.removeFromLeft(4);
     hideButton_.setBounds(views.removeFromLeft(48).reduced(0, 2));
-    takeoverButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
+    takeoverButton_.setBounds(views.removeFromRight(148).reduced(0, 2));
     views.removeFromRight(4);
     markersButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
     views.removeFromRight(4);
@@ -3524,6 +3529,7 @@ void MainComponent::resized()
     markerButton_.setBounds(transport.removeFromRight(96).reduced(2, kTransportControlInsetY));
     constexpr int transportWidth = 72 + 64 + 64 + 72 + 84 + kRecordLockButtonWidth + 8 + 148;
     auto cluster = transport.withSizeKeepingCentre(transportWidth, transport.getHeight());
+    const auto clusterBox = cluster;
     prevButton_.setBounds(cluster.removeFromLeft(72).reduced(2, kTransportControlInsetY));
     nextButton_.setBounds(cluster.removeFromLeft(64).reduced(2, kTransportControlInsetY));
     stopButton_.setBounds(cluster.removeFromLeft(64).reduced(2, kTransportControlInsetY));
@@ -3538,9 +3544,12 @@ void MainComponent::resized()
         const int clusterLeft = transportRowArea_.getCentreX() - transportWidth / 2;
         auto disk = transportRowArea_.withWidth(juce::jmax(0, clusterLeft - transportRowArea_.getX() - 8));
         diskTimeLabel_.setBounds(disk.reduced(0, 6));
-        const int clusterRight = transportRowArea_.getCentreX() + transportWidth / 2;
-        lockTextArea_ = transportRowArea_.withTrimmedLeft(clusterRight - transportRowArea_.getX() + 8)
-                                          .withTrimmedRight(104);
+        const int gapLeft = clusterBox.getRight() + 8;
+        const int gapRight = markerButton_.getX() - 4;
+        lockTextArea_ = juce::Rectangle<int>(gapLeft,
+                                             transportRowArea_.getY() + 4,
+                                             std::max(0, gapRight - gapLeft),
+                                             std::max(0, transportRowArea_.getHeight() - 8));
     }
 
     if (armHintVisible_)
@@ -3577,8 +3586,6 @@ void MainComponent::resized()
     {
         bannerArea_ = {};
     }
-
-    recordLockArea_ = {};
 
     area.removeFromTop(8);
     hintArea_ = area.removeFromBottom(32);
