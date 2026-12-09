@@ -5,7 +5,7 @@ if(POLICY CMP0135)
 endif()
 
 project(YouHost
-    VERSION 1.0.21
+    VERSION 1.0.22
     DESCRIPTION "Live plugin host and multitrack recorder"
     LANGUAGES C CXX)
 
@@ -44,6 +44,7 @@ target_sources(YouHost PRIVATE
     src/engine/Recorder.cpp
     src/engine/SessionDisk.cpp
     src/engine/SessionDocument.cpp
+    src/engine/Takeover.cpp
     src/ui/ChannelMenu.cpp
     src/ui/CpuWindow.cpp
     src/ui/GigWindow.cpp
@@ -53,7 +54,8 @@ target_sources(YouHost PRIVATE
     src/ui/MainComponent.cpp
     src/ui/PluginPage.cpp
     src/ui/ScannerWindow.cpp
-    src/ui/TimelineView.cpp)
+    src/ui/TimelineView.cpp
+    src/ui/TakeoverWindow.cpp)
 
 target_include_directories(YouHost PRIVATE src)
 
@@ -77,7 +79,7 @@ target_link_libraries(YouHost PRIVATE
     juce::juce_recommended_warning_flags)
 
 if(APPLE)
-    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm)
+    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm src/engine/Takeover.mm)
     target_link_libraries(YouHost PRIVATE
         "-framework AudioUnit"
         "-framework CoreAudioKit"

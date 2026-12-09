@@ -12,6 +12,7 @@
 #include "ui/SyncLostOverlay.h"
 #include "ui/PluginNoticeOverlay.h"
 #include "ui/TimelineView.h"
+#include "ui/TakeoverWindow.h"
 #include "engine/Shortcuts.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -61,6 +62,8 @@ private:
     void toggleGig();
     void toggleLatency();
     void toggleMarkers();
+    void toggleTakeover();
+    void offerTakeover();
     enum class MonitorWindow
     {
         dropouts,
@@ -132,6 +135,7 @@ private:
     juce::TextButton playButton_ { "Play" };
     juce::TextButton recButton_ { "Record" };
     juce::Label timeLabel_;
+    juce::Label diskTimeLabel_;
     juce::Label modeLabel_;
     juce::TextButton helpButton_ { "?" };
     juce::TextButton rmsButton_ { "RMS" };
@@ -149,6 +153,7 @@ private:
     juce::TextButton setupButton_ { "Audio setup" };
     juce::TextButton latencyButton_ { "5 LATENCY" };
     juce::TextButton markersButton_ { "6 MARKERS" };
+    juce::TextButton takeoverButton_ { "TAKE OVER" };
     juce::TextButton markerButton_ { "MARKER" };
     SyncLostOverlay syncOverlay_;
     PluginNoticeOverlay pluginNotice_;
@@ -166,6 +171,9 @@ private:
     bool copyWasRunning_ = false;
     int diskPoll_ = 0;
     int recordingMinutes_ = 0;
+    int recordedMinutes_ = 0;
+    juce::String takeoverOfferedFor_;
+    std::unique_ptr<TakeoverWindow> takeover_;
     bool copyFailedSeen_ = false;
     bool lockLayout_ = false;
     juce::Label latencyLabel_;
@@ -203,6 +211,8 @@ private:
     std::unique_ptr<BrandMark> brand_;
     juce::Rectangle<int> fileRule_;
     juce::Rectangle<int> transportRule_;
+    juce::Rectangle<int> transportRowArea_;
+    juce::Rectangle<int> lockTextArea_;
     juce::Rectangle<int> scanTick_;
 
     juce::Rectangle<int> titleArea_;

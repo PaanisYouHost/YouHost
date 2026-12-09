@@ -61,6 +61,35 @@ inline std::string formatCpuField(int percent)
     return "DSP " + digits + "%";
 }
 
+// "2 h 35 min". Hours stay even when they are zero so the two fields read the same way.
+inline std::string formatHoursMinutes(int totalMinutes)
+{
+    if (totalMinutes < 0)
+        totalMinutes = 0;
+    if (totalMinutes > 99999)
+        totalMinutes = 99999;
+    const int hours = totalMinutes / 60;
+    const int minutes = totalMinutes % 60;
+    return std::to_string(hours) + " h " + std::to_string(minutes) + " min";
+}
+
+// Used is the audio already in the session. Left is the free space on that disk,
+// both as recording time at this rate, channel count, and bit depth.
+inline std::string formatDiskRecordingTime(int usedMinutes, int leftMinutes)
+{
+    return "Recorded " + formatHoursMinutes(usedMinutes) + "    Disk left " + formatHoursMinutes(leftMinutes);
+}
+
+inline int recordingMinutesFromSamples(std::int64_t samples, double sampleRate) noexcept
+{
+    if (samples <= 0 || ! (sampleRate > 0.0))
+        return 0;
+    const double minutes = static_cast<double>(samples) / sampleRate / 60.0;
+    if (minutes >= 100000.0)
+        return 99999;
+    return static_cast<int>(minutes);
+}
+
 // Minutes of recording left on the disk at this rate, bit depth, and channel count.
 // 24-bit is 3 bytes, 32-bit float is 4. The audio thread does not call this.
 inline int recordingMinutesRemaining(std::int64_t freeBytes, double sampleRate, int channels, int bitsPerSample) noexcept

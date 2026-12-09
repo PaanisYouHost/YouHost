@@ -204,6 +204,8 @@ bool writeSessionFile(const juce::File& file, const SessionData& data)
         element->setAttribute("name", source.name);
         element->setAttribute("color", source.color);
         element->setAttribute("collapsed", source.collapsed);
+        if (source.place >= 0)
+            element->setAttribute("place", source.place);
     }
 
     for (int index = 0; index < static_cast<int>(data.markers.size()); ++index)
@@ -353,6 +355,7 @@ bool readSessionFile(const juce::File& file, SessionData& data)
         destination.name = group->getStringAttribute("name");
         destination.color = normaliseX32Colour(group->getIntAttribute("color", 0));
         destination.collapsed = group->getBoolAttribute("collapsed", false);
+        destination.place = group->getIntAttribute("place", -1);
     }
 
     for (auto* take = root->getChildByName("Take"); take != nullptr; take = take->getNextElementWithTagName("Take"))

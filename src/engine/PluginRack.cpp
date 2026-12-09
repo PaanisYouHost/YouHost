@@ -17,11 +17,13 @@
 #include "WindowFit.h"
 #include "PluginFault.h"
 #include "PluginPrime.h"
+#include "PluginSchedule.h"
 #include "StateSnapshot.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -601,6 +603,17 @@ int dspWorkerCount()
     return std::clamp(cores - 1, 0, 7);
 }
 
+inline void cpuRelax() noexcept
+{
+#if defined(__x86_64__) || defined(__i386__)
+    asm volatile("pause" ::: "memory");
+#elif defined(__aarch64__)
+    asm volatile("yield" ::: "memory");
+#else
+    juce::Thread::yield();
+#endif
+}
+
 } // namespace
 
 struct PluginRack::RealtimePool
@@ -639,9 +652,12 @@ struct PluginRack::RealtimePool
             const int samplesPerFrame = block_ > 0 ? block_ : 32;
             const double sampleRate = rate_ > 0.0 ? rate_ : 48000.0;
             const double periodMs = (static_cast<double>(samplesPerFrame) / sampleRate) * 1000.0;
+            // computation must be below the constraint or macOS rejects the
+            // time-constraint policy and the helper falls back to a normal thread.
             const auto options = juce::Thread::RealtimeOptions {}
                                      .withPeriodMs(periodMs)
-                                     .withProcessingTimeMs(periodMs)
+                                     .withProcessingTimeMs(periodMs * 0.45)
+                                     .withMaximumProcessingTimeMs(periodMs * 0.90)
                                      .withApproximateAudioProcessingTime(samplesPerFrame, sampleRate);
             if (! worker->startRealtimeThread(options))
                 worker->startThread();
@@ -682,6 +698,15 @@ struct PluginRack::RealtimePool
         return false;
     }
 
+    // Static split. The audio thread keeps the first share and never sleeps.
+    // On 9.12 DN32-USB the old path woke every helper, raced them on one cursor,
+    // then blocked in done_.wait(). Timing lines with wait >= 100 us had the
+    // audio thread at ~26 us of CPU and ~220 us off-CPU: it had finished a cheap
+    // delay job and was asleep while a helper ran De-Feedback. SoundGrid stayed
+    // at one job, so wait was always 0 and the same plugin ran on the IO thread.
+    // A helper that was slow to schedule showed up as one De-Feedback at 729-769 us
+    // while the IO thread was off-CPU (19:56, cpu 198 us, off 580 us). USB heard
+    // that as a stutter before wall time crossed the 666 us dropout line.
     void parallel(int count, PluginRack* rack)
     {
         if (count <= 0 || rack == nullptr)
@@ -694,29 +719,78 @@ struct PluginRack::RealtimePool
             return;
         }
 
-        const int helpers = std::min(static_cast<int>(threads_.size()), count - 1);
+        const int helpers = parallelHelperCount(count, static_cast<int>(threads_.size()));
         rack_ = rack;
-        count_ = count;
-        cursor_.store(0, std::memory_order_relaxed);
-        done_.reset();
-        left_.store(helpers + 1, std::memory_order_release);
+        const int shares = helpers + 1;
+        int base = count / shares;
+        int extra = count % shares;
+        int cursor = 0;
+        const auto take = [&base, &extra](int& countOut)
+        {
+            countOut = base + (extra > 0 ? 1 : 0);
+            if (extra > 0)
+                --extra;
+        };
+        int audioCount = 0;
+        take(audioCount);
+        cursor = audioCount;
+        for (int index = 0; index < static_cast<int>(threads_.size()); ++index)
+        {
+            slots_[static_cast<std::size_t>(index)].begin = 0;
+            slots_[static_cast<std::size_t>(index)].end = 0;
+            slots_[static_cast<std::size_t>(index)].state.store(0, std::memory_order_relaxed);
+        }
         for (int index = 0; index < helpers; ++index)
+        {
+            int share = 0;
+            take(share);
+            if (share <= 0)
+                continue;
+            auto& slot = slots_[static_cast<std::size_t>(index)];
+            slot.begin = cursor;
+            slot.end = cursor + share;
+            cursor += share;
+            // Ranges are published before the epoch the worker reads.
+            slot.state.store(1, std::memory_order_release);
+            epoch_[static_cast<std::size_t>(index)].fetch_add(1, std::memory_order_release);
             wakes_[static_cast<std::size_t>(index)].signal();
+        }
 
         const auto began = steadyNs();
-        for (;;)
-        {
-            const int index = cursor_.fetch_add(1, std::memory_order_acq_rel);
-            if (index >= count)
-                break;
+        for (int index = 0; index < audioCount; ++index)
             rack->processJob(index);
-        }
         rack->addCoreNs(0, steadyNs() - began);
 
+        // Spin, then take back any share whose helper has not started. A kernel
+        // wait here is the DN32 off-CPU time: the IO thread must stay scheduled.
         const auto waitBegan = steadyNs();
-        if (left_.fetch_sub(1, std::memory_order_acq_rel) != 1)
-            done_.wait();
-        lastWaitNs_ = static_cast<int>(steadyNs() - waitBegan);
+        constexpr std::uint64_t stealAfterNs = 48000;
+        for (int index = 0; index < helpers; ++index)
+        {
+            auto& slot = slots_[static_cast<std::size_t>(index)];
+            if (slot.end <= slot.begin)
+                continue;
+            for (;;)
+            {
+                const int state = slot.state.load(std::memory_order_acquire);
+                if (state == 3 || state == 4 || state == 0)
+                    break;
+                if (state == 1 && steadyNs() - waitBegan >= stealAfterNs)
+                {
+                    int expected = 1;
+                    if (slot.state.compare_exchange_strong(expected, 4, std::memory_order_acq_rel))
+                    {
+                        for (int job = slot.begin; job < slot.end; ++job)
+                            rack->processJob(job);
+                        break;
+                    }
+                    continue;
+                }
+                cpuRelax();
+            }
+        }
+        const auto waited = steadyNs() - waitBegan;
+        lastWaitNs_ = waited > static_cast<std::uint64_t>(2147483647) ? 2147483647 : static_cast<int>(waited);
     }
 
     int lastWaitNs() const noexcept
@@ -739,16 +813,35 @@ struct PluginRack::RealtimePool
         // join the same workgroup and ask for user-interactive QoS.
         (void) pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
+        const auto slotIndex = static_cast<std::size_t>(index);
+        std::uint32_t seen = 0;
         while (! stop_.load(std::memory_order_acquire))
         {
-            wakes_[static_cast<std::size_t>(index)].wait();
-            if (stop_.load(std::memory_order_acquire))
-                break;
+            // Join before sleeping once the card has published a workgroup, so
+            // the wake is already in that group instead of joining after it.
+            if (rack_ != nullptr && static_cast<bool>(rack_->workgroup_)
+                && (! joined || ! (joinedGroup == rack_->workgroup_)))
+            {
+                rack_->workgroup_.join(token);
+                joinedGroup = rack_->workgroup_;
+                joined = true;
+            }
+            const auto published = epoch_[slotIndex].load(std::memory_order_acquire);
+            if (published == seen)
+            {
+                wakes_[slotIndex].wait();
+                if (stop_.load(std::memory_order_acquire))
+                    break;
+                continue;
+            }
+            seen = published;
+            int expected = 1;
+            if (! slots_[slotIndex].state.compare_exchange_strong(expected, 2, std::memory_order_acq_rel))
+                continue;
             auto* rack = rack_;
             if (rack == nullptr)
             {
-                if (left_.fetch_sub(1, std::memory_order_acq_rel) == 1)
-                    done_.signal();
+                slots_[slotIndex].state.store(3, std::memory_order_release);
                 continue;
             }
             noteAudioThread();
@@ -760,26 +853,38 @@ struct PluginRack::RealtimePool
             }
             juce::ScopedNoDenormals noDenormals;
             const auto began = steadyNs();
-            for (;;)
-            {
-                const int job = cursor_.fetch_add(1, std::memory_order_acq_rel);
-                if (job >= count_)
-                    break;
+            const int end = slots_[slotIndex].end;
+            for (int job = slots_[slotIndex].begin; job < end; ++job)
                 rack->processJob(job);
-            }
             rack->addCoreNs(index + 1, steadyNs() - began);
-            if (left_.fetch_sub(1, std::memory_order_acq_rel) == 1)
-                done_.signal();
+            slots_[slotIndex].state.store(3, std::memory_order_release);
+
+            // A helper that just ran stays hot across the next 32-sample period
+            // so the following callback does not pay a kernel wake. Helpers
+            // that were not given a chain stay in the wait above.
+            const auto hotUntil = steadyNs() + 1500000ULL;
+            while (! stop_.load(std::memory_order_acquire) && steadyNs() < hotUntil)
+            {
+                if (epoch_[slotIndex].load(std::memory_order_acquire) != seen)
+                    break;
+                cpuRelax();
+            }
         }
     }
 
+    struct Slot
+    {
+        int begin = 0;
+        int end = 0;
+        // 0 idle, 1 published, 2 running, 3 finished, 4 taken back by the audio thread.
+        std::atomic<int> state { 0 };
+    };
+
     std::vector<std::unique_ptr<Worker>> threads_;
     std::array<juce::WaitableEvent, 7> wakes_;
-    juce::WaitableEvent done_;
-    std::atomic<int> cursor_ { 0 };
-    std::atomic<int> left_ { 0 };
+    std::array<Slot, 7> slots_ {};
+    std::array<std::atomic<std::uint32_t>, 7> epoch_ {};
     std::atomic<bool> stop_ { false };
-    int count_ = 0;
     int lastWaitNs_ = 0;
     PluginRack* rack_ = nullptr;
     bool stopped_ = false;
@@ -1531,6 +1636,7 @@ void PluginRack::process(float* const* outputs,
         jobGraph_ = graph;
         jobSamples_ = numSamples;
         int count = 0;
+        char jobHasPlugin[kMaxChannels] = {};
         const int limit = std::clamp(activeChannels, 0, kMaxChannels);
         for (int channel = 0; channel < limit; ++channel)
         {
@@ -1577,22 +1683,55 @@ void PluginRack::process(float* const* outputs,
             jobChannels_[count] = channel;
             jobOutputs_[count] = output;
             jobPartners_[count] = partner;
+            jobHasPlugin[count] = anyPlugin ? 1 : 0;
             ++count;
         }
 
-        // One channel stays on this thread. Further channels use the workgroup
-        // pool, VST3 and Audio Unit the same way. VST3 process does not take
-        // the wrapper lock, so a worker can call it.
+        // Plugin chains first. A delay-only channel is not a chain: running it
+        // through the pool woke helpers that had nothing to do, and the audio
+        // thread then slept until those helpers checked in.
+        int pluginJobs = 0;
+        for (int index = 0; index < count; ++index)
+        {
+            if (jobHasPlugin[index] == 0)
+                continue;
+            if (pluginJobs != index)
+            {
+                std::swap(jobChannels_[pluginJobs], jobChannels_[index]);
+                std::swap(jobOutputs_[pluginJobs], jobOutputs_[index]);
+                std::swap(jobPartners_[pluginJobs], jobPartners_[index]);
+                std::swap(jobHasPlugin[pluginJobs], jobHasPlugin[index]);
+            }
+            ++pluginJobs;
+        }
+
+        // One plugin chain stays on this thread. Further chains use the pool
+        // only when they cannot fit in the buffer period. VST3 process does not take
+        // the wrapper lock, so a worker can call it. The audio thread does
+        // not sleep on a helper.
+        const int periodNs = bufferPeriodNs(sampleRate_, numSamples);
+        const bool serial = serialChainsFitPeriod(pluginJobs, chainNsEma_, periodNs);
+        const auto chainsBegan = steadyNs();
         int waitNs = 0;
-        if (count <= 1 || pool_ == nullptr || ! vst3ProcessOnAudioThread())
+        if (serial || pool_ == nullptr || ! vst3ProcessOnAudioThread())
         {
             for (int index = 0; index < count; ++index)
                 processJob(index);
         }
-        else if (count > 0)
+        else if (pluginJobs > 0)
         {
-            pool_->parallel(count, this);
+            pool_->parallel(pluginJobs, this);
             waitNs = pool_->lastWaitNs();
+            for (int index = pluginJobs; index < count; ++index)
+                processJob(index);
+        }
+        if (pluginJobs > 0)
+        {
+            const auto spent = steadyNs() - chainsBegan;
+            const int per = static_cast<int>(spent / static_cast<std::uint64_t>(pluginJobs));
+            const int sample = serial ? per : slowestNs_.load(std::memory_order_relaxed);
+            if (sample > 0)
+                chainNsEma_ = smoothChainNs(chainNsEma_, sample);
         }
         blockNote_.vst3Inline = 0;
         blockNote_.waitNs = waitNs;

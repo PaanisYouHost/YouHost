@@ -1133,11 +1133,18 @@ public:
 
     juce::StringArray getMenuBarNames() override
     {
-        return { "File", "Edit" };
+        return { "File", "Edit", "Windows" };
     }
 
     juce::PopupMenu getMenuForIndex(int menuIndex, const juce::String&) override
     {
+        if (menuIndex == 2)
+        {
+            juce::PopupMenu windows;
+            windows.addItem(210, "Markers");
+            windows.addItem(211, "Take over");
+            return windows;
+        }
         if (menuIndex == 1)
         {
             juce::PopupMenu edit;
@@ -1178,6 +1185,10 @@ public:
             owner.openSession();
         else if (id == 5)
             owner.importRecordings();
+        else if (id == 210)
+            owner.toggleMarkers();
+        else if (id == 211)
+            owner.toggleTakeover();
         else if (id >= 100 && id < 110)
             owner.openRecent(id - 100);
         owner.refresh();
@@ -1344,13 +1355,13 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     for (auto* button : { &recorderButton_, &pluginsButton_, &scannerButton_, &prevButton_, &nextButton_,
                           &stopButton_, &playButton_, &recButton_, &helpButton_, &rmsButton_, &peakButton_,
                           &clearClipsButton_, &newButton_, &openButton_, &saveButton_, &saveAsButton_,
-                          &dropoutsButton_, &cpuButton_, &gigButton_, &setupButton_, &latencyButton_, &markersButton_, &markerButton_,
+                          &dropoutsButton_, &cpuButton_, &gigButton_, &setupButton_, &latencyButton_, &markersButton_, &takeoverButton_, &markerButton_,
                           &retryButton_, &groupButton_,
                           &allButton_, &hideButton_, &globalRecButton_, &globalInputButton_, &globalOffButton_ })
         quiet(*button);
 
     for (auto* button : { &recorderButton_, &pluginsButton_, &scannerButton_, &dropoutsButton_, &cpuButton_, &gigButton_, &latencyButton_,
-                          &markersButton_, &setupButton_, &groupButton_, &allButton_, &hideButton_ })
+                          &markersButton_, &takeoverButton_, &setupButton_, &groupButton_, &allButton_, &hideButton_ })
         button->setColour(juce::TextButton::buttonOnColourId, theme::buttonOn);
 
     recorderButton_.onClick = [this] { showPage(1); };
@@ -1406,6 +1417,16 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     latencyButton_.onClick = [this] { toggleLatency(); };
     markersButton_.onClick = [this] { toggleMarkers(); };
     markersButton_.setTooltip("Open or close MARKERS (" + juce::String(shortcutChord(ShortcutId::markers)) + ").");
+    takeoverButton_.onClick = [this] { toggleTakeover(); };
+    takeoverButton_.setTooltip("Take over this Mac for the show (" + juce::String(shortcutChord(ShortcutId::takeOver))
+                               + "). Nothing changes until you press Take over. Bluetooth stays on.");
+    diskTimeLabel_.setJustificationType(juce::Justification::centredLeft);
+    diskTimeLabel_.setFont(juce::Font(juce::FontOptions(13.0f)));
+    diskTimeLabel_.setColour(juce::Label::textColourId, theme::text);
+    diskTimeLabel_.setInterceptsMouseClicks(false, false);
+    diskTimeLabel_.setMinimumHorizontalScale(0.7f);
+    diskTimeLabel_.setText(juce::String(formatDiskRecordingTime(0, 0)), juce::dontSendNotification);
+    addAndMakeVisible(diskTimeLabel_);
     markerButton_.onClick = [this] { engine_.dropMarker(); refresh(); };
     markerButton_.setTooltip("Drop a marker at the playhead (M). Recording keeps going.");
     syncOverlay_.onOpenDetails = [this] { showSyncRestoredDialog(); };
@@ -1520,6 +1541,7 @@ MainComponent::MainComponent(AudioEngine& engine, AppSettings& settings)
     meterGrid_.setGroupMenuHandler([this](int group) { showGroupMenu(engine_, meterGrid_, group); });
     meterGrid_.setGroupRenameHandler([this](int group) { renameGroup(engine_, group); });
     meterGrid_.setGroupToggleHandler([this](int group) { engine_.toggleGroupCollapsed(group); });
+    meterGrid_.setGroupNudgeHandler([this](int group, int direction) { engine_.nudgeCollapsedGroup(group, direction); });
     meterGrid_.setSelectHandler([this](int channel, bool extend, bool toggle)
     {
         if (channel < 0)
@@ -1694,6 +1716,9 @@ bool MainComponent::runShortcut(ShortcutId id)
             return true;
         case ShortcutId::markers:
             toggleMarkers();
+            return true;
+        case ShortcutId::takeOver:
+            toggleTakeover();
             return true;
         case ShortcutId::marker:
             engine_.dropMarker();
@@ -1897,6 +1922,7 @@ void MainComponent::dismissStartup()
     startupWindow_.reset();
     refresh();
     grabKeyboardFocus();
+    offerTakeover();
 }
 
 void MainComponent::runAfterUnsavedCheck(std::function<void()> action)
@@ -2128,6 +2154,8 @@ void MainComponent::promptForSession(const juce::String& title, std::function<vo
                     placed = safe->engine_.placeNewSession(chosen, false, clean);
 
                 safe->refresh();
+                if (placed)
+                    safe->offerTakeover();
                 if (then != nullptr)
                     then(placed);
             });
@@ -2610,6 +2638,28 @@ void MainComponent::toggleMarkers()
         markersWindow_->toFront(true);
 }
 
+void MainComponent::toggleTakeover()
+{
+    if (takeover_ == nullptr)
+        takeover_ = std::make_unique<TakeoverWindow>(engine_, settings_);
+    takeover_->toggle();
+    takeoverButton_.setToggleState(takeover_->isVisible(), juce::dontSendNotification);
+}
+
+void MainComponent::offerTakeover()
+{
+    if (! engine_.hasSession())
+        return;
+    const auto path = engine_.sessionFolder().getFullPathName();
+    if (path.isEmpty() || path == takeoverOfferedFor_)
+        return;
+    takeoverOfferedFor_ = path;
+    if (takeover_ == nullptr)
+        takeover_ = std::make_unique<TakeoverWindow>(engine_, settings_);
+    takeover_->showOffer();
+    takeoverButton_.setToggleState(true, juce::dontSendNotification);
+}
+
 void MainComponent::saveSession()
 {
     engine_.saveSession();
@@ -2726,7 +2776,8 @@ void MainComponent::openRecent(int index)
     const auto folder = juce::File(sessions[index]);
     runAfterUnsavedCheck([this, folder]
     {
-        engine_.loadSessionFrom(folder);
+        if (engine_.loadSessionFrom(folder))
+            offerTakeover();
         showSessionRateNotice(engine_);
         refresh();
     });
@@ -2971,7 +3022,8 @@ void MainComponent::openSession()
                                       fileChooser_.reset();
                                       if (chosen.getFullPathName().isNotEmpty())
                                       {
-                                          engine_.loadSessionFrom(chosen);
+                                          if (engine_.loadSessionFrom(chosen))
+                                              offerTakeover();
                                           showSessionRateNotice(engine_);
                                       }
                                       refresh();
@@ -3000,6 +3052,7 @@ void MainComponent::timerCallback()
         {
             diskPoll_ = 0;
             recordingMinutes_ = 0;
+            recordedMinutes_ = 0;
             if (engine_.hasSession() && engine_.sessionFolder().isDirectory())
             {
                 int channels = 0;
@@ -3007,11 +3060,15 @@ void MainComponent::timerCallback()
                 for (int channel = 0; channel < visible; ++channel)
                     if (engine_.channelListen(channel) == ChannelListen::record)
                         ++channels;
+                const double rate = engine_.preferredSampleRate();
                 recordingMinutes_ = recordingMinutesRemaining(engine_.sessionFolder().getBytesFreeOnVolume(),
-                                                              engine_.preferredSampleRate(),
+                                                              rate,
                                                               channels,
                                                               engine_.wavBitDepth());
+                recordedMinutes_ = recordingMinutesFromSamples(engine_.recordedSampleCount(), rate);
             }
+            diskTimeLabel_.setText(juce::String(formatDiskRecordingTime(recordedMinutes_, recordingMinutes_)),
+                                   juce::dontSendNotification);
         }
     }
     syncCopyProgress();
@@ -3106,11 +3163,7 @@ void MainComponent::refresh()
         resized();
     }
     const bool armedLock = engine_.recordLockArmed();
-    if (engine_.recordingLocked() != lockLayout_)
-    {
-        lockLayout_ = engine_.recordingLocked();
-        resized();
-    }
+    lockLayout_ = engine_.recordingLocked();
     const bool fileOk = recordActionAllowed(RecordDisrupt::newSession, recording, armedLock);
     newButton_.setEnabled(fileOk);
     openButton_.setEnabled(fileOk);
@@ -3306,8 +3359,6 @@ void MainComponent::paint(juce::Graphics& graphics)
         session = engine_.sessionName().toStdString();
     if (engine_.sessionIsOnInternalDisk())
         session += " disk";
-    if (recordingMinutes_ > 0)
-        session = std::to_string(recordingMinutes_) + "m " + session;
     const auto line = formatStatusLine(device, io, rate, engine_.wavBitDepthLabel().toStdString(),
                                        engine_.callbackCpuPercent(),
                                        session);
@@ -3329,13 +3380,13 @@ void MainComponent::paint(juce::Graphics& graphics)
                                 2);
     }
 
-    if (! recordLockArea_.isEmpty())
+    if (engine_.recordingLocked() && ! transportRowArea_.isEmpty())
     {
-        graphics.setColour(juce::Colour(kRecordLockLocked));
-        graphics.fillRoundedRectangle(recordLockArea_.toFloat(), 8.0f);
+        graphics.setColour(juce::Colour(kRecordLockLocked).withAlpha(0.92f));
+        graphics.fillRect(transportRowArea_);
         graphics.setColour(juce::Colours::white);
-        graphics.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
-        graphics.drawText("RECORDING LOCKED", recordLockArea_, juce::Justification::centred, true);
+        graphics.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
+        graphics.drawText("RECORDING LOCKED", lockTextArea_, juce::Justification::centredLeft, true);
     }
 
     if (! recordArmArea_.isEmpty())
@@ -3449,6 +3500,8 @@ void MainComponent::resized()
     allButton_.setBounds(views.removeFromLeft(40).reduced(0, 2));
     views.removeFromLeft(4);
     hideButton_.setBounds(views.removeFromLeft(48).reduced(0, 2));
+    takeoverButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
+    views.removeFromRight(4);
     markersButton_.setBounds(views.removeFromRight(118).reduced(0, 2));
     views.removeFromRight(4);
     latencyButton_.setBounds(views.removeFromRight(108).reduced(0, 2));
@@ -3467,6 +3520,7 @@ void MainComponent::resized()
     auto fileGap = area.removeFromTop(4);
     fileRule_ = fileGap.withSizeKeepingCentre(fileGap.getWidth(), 1);
     auto transport = area.removeFromTop(kRecordLockRowHeight);
+    transportRowArea_ = transport;
     markerButton_.setBounds(transport.removeFromRight(96).reduced(2, kTransportControlInsetY));
     constexpr int transportWidth = 72 + 64 + 64 + 72 + 84 + kRecordLockButtonWidth + 8 + 148;
     auto cluster = transport.withSizeKeepingCentre(transportWidth, transport.getHeight());
@@ -3480,6 +3534,14 @@ void MainComponent::resized()
     cluster.removeFromLeft(8);
     timeLabel_.setBounds(cluster.removeFromLeft(148).reduced(0, 2));
     modeLabel_.setBounds(cluster.reduced(4, 8));
+    {
+        const int clusterLeft = transportRowArea_.getCentreX() - transportWidth / 2;
+        auto disk = transportRowArea_.withWidth(juce::jmax(0, clusterLeft - transportRowArea_.getX() - 8));
+        diskTimeLabel_.setBounds(disk.reduced(0, 6));
+        const int clusterRight = transportRowArea_.getCentreX() + transportWidth / 2;
+        lockTextArea_ = transportRowArea_.withTrimmedLeft(clusterRight - transportRowArea_.getX() + 8)
+                                          .withTrimmedRight(104);
+    }
 
     if (armHintVisible_)
     {
@@ -3516,15 +3578,7 @@ void MainComponent::resized()
         bannerArea_ = {};
     }
 
-    if (engine_.recordingLocked())
-    {
-        area.removeFromTop(6);
-        recordLockArea_ = area.removeFromTop(36);
-    }
-    else
-    {
-        recordLockArea_ = {};
-    }
+    recordLockArea_ = {};
 
     area.removeFromTop(8);
     hintArea_ = area.removeFromBottom(32);

@@ -537,9 +537,40 @@ public:
         {
             engine_.toggleGroupCollapsed(group_);
             renameGroup(engine_, group_);
+            dragGroup_ = -1;
             return;
         }
-        engine_.toggleGroupCollapsed(group_);
+        dragGroup_ = group_;
+        dragSteps_ = 0;
+        dragMoved_ = false;
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (dragGroup_ != group_ || ! engine_.groupCollapsed(group_))
+            return;
+        const int moved = event.getDistanceFromDragStartY() / 28;
+        while (moved > dragSteps_)
+        {
+            engine_.nudgeCollapsedGroup(group_, 1);
+            ++dragSteps_;
+            dragMoved_ = true;
+        }
+        while (moved < dragSteps_)
+        {
+            engine_.nudgeCollapsedGroup(group_, -1);
+            --dragSteps_;
+            dragMoved_ = true;
+        }
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (dragGroup_ == group_ && ! dragMoved_ && event.getNumberOfClicks() < 2)
+            engine_.toggleGroupCollapsed(group_);
+        dragGroup_ = -1;
+        dragSteps_ = 0;
+        dragMoved_ = false;
     }
 
     void paint(juce::Graphics& graphics) override
@@ -638,6 +669,9 @@ private:
     bool plugins_ = false;
     bool clip_ = false;
     float level_ = 0.0f;
+    int dragGroup_ = -1;
+    int dragSteps_ = 0;
+    bool dragMoved_ = false;
 };
 
 class OutputTrim : public juce::Component,
