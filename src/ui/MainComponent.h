@@ -26,6 +26,7 @@ namespace youhost
 {
 
 class RecordLockButton;
+class RecordLockBar;
 
 class MainComponent : public juce::Component,
                       private juce::Timer,
@@ -198,6 +199,7 @@ private:
     void chooseSaveAsDestination(std::function<void(bool saved)> then = {});
     void syncCopyProgress();
     void layoutStatusLine();
+    void placeRecordLockBar();
 
     bool heavyPaintSuspended_ = false;
     bool heavyPaintHeld_ = false;
@@ -223,6 +225,7 @@ private:
     std::string lastStatusWithoutCpu_;
     juce::Rectangle<int> bannerArea_;
     juce::Rectangle<int> recordLockArea_;
+    std::unique_ptr<RecordLockBar> recordLockBar_;
     juce::Rectangle<int> recordArmArea_;
     bool armHintVisible_ = false;
     int timelineHeight_ = 0;
