@@ -1016,6 +1016,44 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
     {
         juce::DocumentWindow::visibilityChanged();
         syncMetalDrawing();
+        if (isVisible())
+            realignEditor();
+    }
+
+    void moved() override
+    {
+        juce::DocumentWindow::moved();
+        const float scale = displayScale();
+        if (scale > lastDisplayScale_ + 0.01f || scale < lastDisplayScale_ - 0.01f)
+        {
+            lastDisplayScale_ = scale;
+            realignEditor();
+        }
+    }
+
+    // The hosted NSView is placed from the editor's bounds. A screen change
+    // does not resize the component, so ask the attachment to place it again.
+    // A JUCE transform would scale the drawing away from the click.
+    void realignEditor()
+    {
+        auto* content = getContentComponent();
+        if (content == nullptr)
+            return;
+        if (content->isTransformed())
+            content->setTransform({});
+        const auto bounds = content->getBounds();
+        if (bounds.getWidth() < 1 || bounds.getHeight() < 1)
+            return;
+        content->setBounds(bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight() + 1);
+        content->setBounds(bounds);
+    }
+
+    float displayScale() const
+    {
+        const auto centre = getScreenBounds().getCentre().toFloat();
+        if (const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint(centre))
+            return static_cast<float>(screen->scale);
+        return 1.0f;
     }
 
     void timerCallback() override
@@ -1083,6 +1121,7 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
     int frameH_ = 0;
     bool fitting_ = false;
     bool usePluginSize_ = false;
+    float lastDisplayScale_ = 1.0f;
 };
 
 struct PluginRack::DeferredPluginRelease
@@ -3564,6 +3603,7 @@ void PluginRack::openEditor(int channel, int slot)
         if (commandKeys_ != nullptr)
             window->addKeyListener(commandKeys_);
         window->setVisible(true);
+        window->realignEditor();
         editors_[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = std::move(window);
     };
     // FabFilter (and other VST3 editors) must be created on the message

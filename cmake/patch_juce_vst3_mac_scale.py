@@ -40,9 +40,14 @@ NEW_SCALE = """    void setContentScaleFactor()
                         || pluginName.containsIgnoreCase ("WaveShell");
         if (waves && scaleInterface != nullptr)
         {
-            float scale = getEffectiveScale();
-            if (auto* display = Desktop::getInstance().getDisplays().getPrimaryDisplay())
-                scale = jmax (1.0f, (float) display->scale);
+            // The screen this window is on. A Retina display and a 1x external
+            // display are not the primary display's scale.
+            float scale = 1.0f;
+            const auto* screen = Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+            if (screen == nullptr)
+                screen = Desktop::getInstance().getDisplays().getPrimaryDisplay();
+            if (screen != nullptr)
+                scale = jmax (1.0f, (float) screen->scale);
             [[maybe_unused]] const auto result = scaleInterface->setContentScaleFactor ((IPlugViewContentScaleSupport::ScaleFactor) scale);
         }
         return;

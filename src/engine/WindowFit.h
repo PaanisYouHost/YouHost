@@ -230,6 +230,28 @@ inline HostedViewFrame hostedViewFrame(int x, int y, int width, int height, floa
     return frame;
 }
 
+// De-Feedback draws its strength meter in the view's bounds and hit-tests Mute
+// there. A frame of a different size scales the drawing and leaves the click
+// in the old bounds. Host at the bounds size. A missing bounds falls back to
+// the frame. headerHeight is host chrome inside the plugin window; YouHost has
+// none, so it does not push the view down.
+inline HostedViewFrame hostedViewFrameFromPlugin(int editorX,
+                                                 int editorY,
+                                                 int headerHeight,
+                                                 int frameWidth,
+                                                 int frameHeight,
+                                                 int boundsWidth,
+                                                 int boundsHeight) noexcept
+{
+    HostedViewFrame frame;
+    frame.x = editorX;
+    frame.y = editorY + (headerHeight > 0 ? headerHeight : 0);
+    const bool hasBounds = boundsWidth > 1 && boundsHeight > 1;
+    frame.width = hasBounds ? boundsWidth : frameWidth;
+    frame.height = hasBounds ? boundsHeight : frameHeight;
+    return frame;
+}
+
 inline bool hostedViewClicksMatch(int frameWidth, int frameHeight, int boundsWidth, int boundsHeight) noexcept
 {
     return frameWidth > 0 && frameHeight > 0

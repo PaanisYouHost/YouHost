@@ -7195,6 +7195,17 @@ void testStability106()
     CHECK(hitFrame.width != 1600);
     CHECK(hitFrame.height != 1000);
     CHECK(youhost::hostedViewFrame(0, 0, 800, 500, 1.0f).width == 800);
+    const auto deFeedback = youhost::hostedViewFrameFromPlugin(0, 0, 0, 1600, 1000, 800, 500);
+    CHECK(deFeedback.x == 0);
+    CHECK(deFeedback.y == 0);
+    CHECK(deFeedback.width == 800);
+    CHECK(deFeedback.height == 500);
+    CHECK(youhost::hostedViewClicksMatch(deFeedback.width, deFeedback.height, 800, 500));
+    CHECK(! youhost::hostedViewClicksMatch(1600, 1000, 800, 500));
+    const auto noHeader = youhost::hostedViewFrameFromPlugin(4, 8, 0, 800, 500, 0, 0);
+    CHECK(noHeader.y == 8);
+    CHECK(noHeader.width == 800);
+    CHECK(youhost::hostedViewFrameFromPlugin(0, 10, 24, 100, 80, 100, 80).y == 34);
     CHECK(youhost::hostedViewClicksMatch(800, 500, 800, 500));
     CHECK(! youhost::hostedViewClicksMatch(800, 500, 1600, 1000));
     CHECK(! youhost::hostedViewClicksMatch(800, 500, 400, 250));

@@ -66,20 +66,26 @@ NEW_PLACE = """    void componentMovedOrResized (bool /*wasMoved*/, bool /*wasRe
             area.setHeight (roundToInt ((float) area.getHeight() / scale));
         }
 
-        const auto viewFrame = [view frame];
-        const bool viewHasSize = viewFrame.size.width > 1.0 && viewFrame.size.height > 1.0;
-        if (! adoptedViewSize && viewHasSize)
+        // The plugin's bounds are the coordinate system it laid out, including
+        // De-Feedback's Mute button and strength meter. A frame of a different
+        // size scales the drawing and leaves those clicks in the old bounds.
+        // Host at the reported size. Do not rewrite bounds to the frame.
+        const NSRect pluginBounds = [view bounds];
+        const NSRect pluginFrame = [view frame];
+        const bool hasBounds = pluginBounds.size.width > 1.0 && pluginBounds.size.height > 1.0;
+        const CGFloat reportedW = hasBounds ? pluginBounds.size.width : pluginFrame.size.width;
+        const CGFloat reportedH = hasBounds ? pluginBounds.size.height : pluginFrame.size.height;
+        if (reportedW > 1.0 && reportedH > 1.0)
         {
-            // The plugin already chose its point size. Do not squash it to the
-            // placeholder component. The host window follows this view.
-            area.setWidth (roundToInt ((float) viewFrame.size.width));
-            area.setHeight (roundToInt ((float) viewFrame.size.height));
-            adoptedViewSize = true;
+            area.setWidth (roundToInt ((float) reportedW));
+            area.setHeight (roundToInt ((float) reportedH));
         }
 
         if (area.getWidth() < 1 || area.getHeight() < 1)
             return;
 
+        // No LINK or fold header in this window. The origin is the editor
+        // component, not an extra inset under the title bar.
         const NSRect holder = NSMakeRect ((CGFloat) area.getX(),
                                           (CGFloat) area.getY(),
                                           (CGFloat) area.getWidth(),
@@ -90,14 +96,11 @@ NEW_PLACE = """    void componentMovedOrResized (bool /*wasMoved*/, bool /*wasRe
         const NSRect inner = NSMakeRect (0.0, 0.0, holder.size.width, holder.size.height);
         if (! NSEqualRects ([view frame], inner))
             [view setFrame: inner];
+        if (! hasBounds && ! NSEqualRects ([view bounds], inner))
+            [view setBounds: inner];
         // Bounds match the frame, so AppKit does not scale what is drawn
         // away from the coordinates used for clicks.
-        if (! NSEqualRects ([view bounds], inner))
-            [view setBounds: inner];
-
-        if (CALayer* layer = [view layer])
-            if (! CGAffineTransformIsIdentity ([layer affineTransform]))
-                [layer setAffineTransform: CGAffineTransformIdentity];
+        alignHostedPluginClicks (view);
     }
 """
 
@@ -154,7 +157,29 @@ OLD_MEMBERS = """    Component& owner;
 NEW_MEMBERS = """    Component& owner;
     ComponentPeer* currentPeer = nullptr;
     NSView* container = nil;
-    bool adoptedViewSize = false;
+
+    static void alignHostedPluginClicks (NSView* root)
+    {
+        if (root == nil)
+            return;
+        if (CALayer* layer = [root layer])
+            if (! CGAffineTransformIsIdentity ([layer affineTransform]))
+                [layer setAffineTransform: CGAffineTransformIdentity];
+        for (NSView* sub in [root subviews])
+        {
+            const NSRect childFrame = [sub frame];
+            const NSRect childBounds = [sub bounds];
+            const CGFloat widthGap = childBounds.size.width - childFrame.size.width;
+            const CGFloat heightGap = childBounds.size.height - childFrame.size.height;
+            if (childBounds.size.width > 1.0 && childBounds.size.height > 1.0
+                && ((widthGap > 0.5 || widthGap < -0.5) || (heightGap > 0.5 || heightGap < -0.5)))
+            {
+                [sub setFrame: NSMakeRect (childFrame.origin.x, childFrame.origin.y,
+                                           childBounds.size.width, childBounds.size.height)];
+            }
+            alignHostedPluginClicks (sub);
+        }
+    }
 """
 
 OLD_REMOVE = """        if ([view superview] != nil)
