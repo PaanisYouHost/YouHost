@@ -1,0 +1,18 @@
+﻿YouHost 1.0.24
+2026-12-16
+
+Test build for Mika Paananen. Not a release. Nothing here is marked as verified.
+
+Muutokset versiosta 1.0.23
+- Take over kysyy ylläpitäjän salasanan ennen kuin mikään muuttuu. Peruutus ei muuta mitään.
+- Päällä ollessaan YouHost jää auki ja muut ohjelmat, valikkopalkin apurit ja taustapalvelut sammutetaan. Itse avattu ohjelma saa jäädä. Valikosta saa takaisin verkon, äänen ja palvelut.
+- CPU-ikkunan säikeet ja Plugins päivittyvät.
+- Waves F6 -ikkuna avautuu luotettavammin, ja avausaika kirjoitetaan lokiin.
+- Shift-napsautus avaa kanavan kaikki plugin-ikkunat. Optio-napsautus sulkee kaikki plugin-ikkunat.
+
+Changes since 1.0.23
+- Take over asks for the administrator password before anything changes. Cancel changes nothing.
+- When it is on, YouHost stays and other apps, menu-bar helpers, and background services are turned off. An app you open yourself stays open. The menu turns network, audio, and services back on.
+- The CPU window's thread bars and Plugins update live.
+- The Waves F6 window opens more reliably, and the open time is written to the log.
+- Shift-click opens every plugin window on that channel. Option-click closes every plugin window.

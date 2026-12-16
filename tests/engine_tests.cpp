@@ -5411,11 +5411,11 @@ void testReleaseChecklist()
     const auto aboutVersion = sliceBetween(versionCpp, "getApplicationVersion()", "moreThanOneInstanceAllowed");
     const auto notes1021 = readWorkspaceFile("YouHost-1.0.22-korjaukset.txt");
     item("Version label",
-         std::string(youhost::versionLabel()) == "YouHost 1.0.23"
+         std::string(youhost::versionLabel()) == "YouHost 1.0.24"
              && std::string(youhost::versionLabel()).find("Beta") == std::string::npos
-             && std::string(youhost::versionNumber()) == "1.0.23"
+             && std::string(youhost::versionNumber()) == "1.0.24"
              && youhost::kSessionFormatVersion == 7
-             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.23") != std::string::npos
+             && readWorkspaceFile("CMakeLists.txt").find("VERSION 1.0.24") != std::string::npos
              && readWorkspaceFile("CMakeLists.txt").find("YouHost ${PROJECT_VERSION}") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-${VERSION}-macOS.zip") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("YouHost-Beta-") == std::string::npos
@@ -5424,8 +5424,8 @@ void testReleaseChecklist()
              && aboutVersion.find("YOUHOST_VERSION") != std::string::npos
              && engineSrc.find("savedWith") != std::string::npos
              && checklistDoc.find("Version label") != std::string::npos
-             && checklistDoc.find("YouHost 1.0.23") != std::string::npos
-             && checklistDoc.find("YouHost-1.0.23-macOS.zip") != std::string::npos
+             && checklistDoc.find("YouHost 1.0.24") != std::string::npos
+             && checklistDoc.find("YouHost-1.0.24-macOS.zip") != std::string::npos
              && checklistDoc.find("not marked as the newest release") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("prerelease: false") != std::string::npos
              && readWorkspaceFile(".github/workflows/build-macos.yml").find("make_latest: false") != std::string::npos
@@ -6105,6 +6105,34 @@ void testBeta090()
     CHECK(! youhost::processMayBeSuspended("bluetoothd"));
     CHECK(! youhost::processMayBeSuspended("Finder"));
     CHECK(youhost::processMayBeSuspended("Safari"));
+    CHECK(youhost::takeoverAdminErrorIsDenial(-128));
+    CHECK(youhost::takeoverAdminErrorIsDenial(-60006));
+    CHECK(! youhost::takeoverAdminErrorIsDenial(1));
+    CHECK(youhost::takeoverScriptIgnoresCommandFailures(admin));
+    CHECK(youhost::classifyTakeoverApp("Safari", false, "YouHost") == youhost::TakeoverAppClass::normal);
+    CHECK(youhost::classifyTakeoverApp("Dropbox", true, "YouHost") == youhost::TakeoverAppClass::menuBar);
+    CHECK(youhost::takeoverHelperRelaunches("Dropbox"));
+    CHECK(! youhost::takeoverShouldStopApp(youhost::TakeoverAppClass::normal, false, false));
+    CHECK(youhost::takeoverShouldStopApp(youhost::TakeoverAppClass::normal, true, false));
+    CHECK(youhost::takeoverShouldStopApp(youhost::TakeoverAppClass::menuBar, false, false));
+    CHECK(! youhost::takeoverShouldStopApp(youhost::TakeoverAppClass::menuBar, false, true));
+    CHECK(youhost::takeoverReadableServiceName("com.dropbox.DropboxUpdater").find("Dropbox") != std::string::npos);
+    CHECK(! youhost::launchdLabelMayStop("com.apple.audio.coreaudiod", "/System/Library/LaunchDaemons/com.apple.audio.coreaudiod.plist"));
+    CHECK(youhost::launchdLabelMayStop("com.avid.link", "/Library/LaunchDaemons/com.avid.link.plist"));
+    const auto engageSrc = readWorkspaceFile("src/engine/Takeover.cpp");
+    const auto adminAt = engageSrc.find("takeoverRunAdminScript");
+    const auto userAt = engageSrc.find("stopApps(false)");
+    const auto activeAt = engageSrc.find("active_.store(true)");
+    CHECK(adminAt != std::string::npos && userAt != std::string::npos && adminAt < userAt);
+    CHECK(activeAt != std::string::npos && adminAt < activeAt);
+    CHECK(engageSrc.find("steps that do not need") == std::string::npos);
+    CHECK(readWorkspaceFile("src/engine/Takeover.mm").find("AppleScript error") != std::string::npos);
+    CHECK(readWorkspaceFile("src/engine/Takeover.mm").find("quoted form of") != std::string::npos);
+    CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("openPluginEditorsOnChannel") != std::string::npos);
+    CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("closeAllPluginEditors") != std::string::npos);
+    CHECK(youhost::shortcutHelpText().find("Shift-click a plugin slot") != std::string::npos);
+    CHECK(youhost::shortcutHelpText().find("Option-click a plugin slot") != std::string::npos);
+    CHECK(youhost::shortcutHelpText().find("1.0.24") != std::string::npos);
     CHECK(! youhost::deviceShouldBeBlocked("DN32-USB", "DN32-USB"));
     CHECK(youhost::deviceShouldBeBlocked("MacBook Pro", "DN32-USB"));
     CHECK(! youhost::stereoLinkBlockedByGroups(0, 4, foldMembership, 4));

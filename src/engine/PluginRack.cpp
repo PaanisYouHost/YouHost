@@ -714,8 +714,11 @@ struct PluginRack::RealtimePool
         if (count == 1 || threads_.empty() || stop_.load(std::memory_order_acquire))
         {
             lastWaitNs_ = 0;
+            const auto began = steadyNs();
             for (int index = 0; index < count; ++index)
                 rack->processJob(index);
+            if (count > 0)
+                rack->addCoreNs(0, steadyNs() - began);
             return;
         }
 
@@ -1715,8 +1718,13 @@ void PluginRack::process(float* const* outputs,
         int waitNs = 0;
         if (serial || pool_ == nullptr || ! vst3ProcessOnAudioThread())
         {
+            // Chains that fit the period stay on this thread and do not sleep.
+            // The CPU window still needs this thread's time. addCoreNs is atomics only.
+            const auto coreBegan = steadyNs();
             for (int index = 0; index < count; ++index)
                 processJob(index);
+            if (count > 0)
+                addCoreNs(0, steadyNs() - coreBegan);
         }
         else if (pluginJobs > 0)
         {
@@ -2118,7 +2126,8 @@ void PluginRack::processOneChannel(LiveGraph& graph, int channel, float* output,
                 const int previous = gate->shownPercent.load(std::memory_order_relaxed);
                 const int shown = smoothCpuPercent(previous, instant);
                 gate->shownPercent.store(shown, std::memory_order_relaxed);
-                pluginPercentScratch_.fetch_add(shown, std::memory_order_relaxed);
+                // The Plugins meter is this block's own time, not the smoothed latch.
+                pluginPercentScratch_.fetch_add(instant, std::memory_order_relaxed);
                 const int ns = static_cast<int>(elapsed > static_cast<std::uint64_t>(2147483647) ? 2147483647 : elapsed);
                 int prior = slowestNs_.load(std::memory_order_relaxed);
                 while (ns > prior)
@@ -3521,10 +3530,22 @@ void PluginRack::openEditor(int channel, int slot)
         }
     }
     const auto editorBegan = steadyNs();
+    const auto pluginName = job->plugin != nullptr ? job->plugin->description.name : juce::String();
+    int editorIns = 0;
+    int editorOuts = 0;
     try
     {
         if (job->plugin != nullptr && job->plugin->instance != nullptr)
+        {
+            editorIns = job->plugin->instance->getMainBusNumInputChannels();
+            editorOuts = job->plugin->instance->getMainBusNumOutputChannels();
+            // Waves F6 (and other shells) can return a null view when this call
+            // is nested inside the click. createEditorAndMakeActive stays on
+            // the message thread. The audio thread does not wait.
             job->editor = job->plugin->instance->createEditorAndMakeActive();
+            if (job->editor == nullptr)
+                job->editor = job->plugin->instance->createEditor();
+        }
     }
     catch (...)
     {
@@ -3532,6 +3553,35 @@ void PluginRack::openEditor(int channel, int slot)
     }
     job->createMs = (steadyNs() - editorBegan) / 1000000ULL;
     job->finished.store(true, std::memory_order_release);
+    if (settings_ != nullptr)
+    {
+        juce::String line = "editor open \"" + pluginName + "\" " + juce::String(static_cast<int>(job->createMs))
+                            + " ms " + (job->editor != nullptr ? "ok" : "failed")
+                            + " buses " + juce::String(editorIns) + "/" + juce::String(editorOuts);
+        appendHostLog(*settings_, line);
+    }
+    static std::array<std::array<std::uint8_t, kSlotsPerChannel>, kMaxChannels> editorRetries {};
+    const bool canRetry = validSlot(channel, slot)
+                          && editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] == 0;
+    if (job->editor == nullptr && canRetry)
+    {
+        editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = 1;
+        if (settings_ != nullptr)
+            appendHostLog(*settings_, "editor open \"" + pluginName + "\" retrying on the next message-thread turn");
+        if (auto* messages = juce::MessageManager::getInstanceWithoutCreating())
+        {
+            auto alive = alive_;
+            messages->callAsync([this, alive, channel, slot]
+            {
+                if (! alive->load(std::memory_order_acquire) || quitting_)
+                    return;
+                openEditor(channel, slot);
+            });
+        }
+        return;
+    }
+    if (validSlot(channel, slot))
+        editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = 0;
     if (job->deliver)
         job->deliver();
 }
@@ -3564,6 +3614,19 @@ void PluginRack::closeAllEditors()
     for (int channel = 0; channel < kMaxChannels; ++channel)
         for (int slot = 0; slot < kSlotsPerChannel; ++slot)
             closeEditor(channel, slot);
+}
+
+void PluginRack::closeEveryEditor()
+{
+    closeAllEditors();
+}
+
+void PluginRack::openEditorsOnChannel(int channel)
+{
+    if (channel < 0 || channel >= kMaxChannels)
+        return;
+    for (int slot = 0; slot < kSlotsPerChannel; ++slot)
+        openEditor(channel, slot);
 }
 
 ChannelSnapshot PluginRack::snapshot(int channel) const

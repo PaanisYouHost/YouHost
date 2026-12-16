@@ -2825,6 +2825,18 @@ void AudioEngine::openPluginEditor(int channel, int slot)
         rack_->openEditor(channel, slot);
 }
 
+void AudioEngine::openPluginEditorsOnChannel(int channel)
+{
+    if (rack_ != nullptr)
+        rack_->openEditorsOnChannel(channel);
+}
+
+void AudioEngine::closeAllPluginEditors()
+{
+    if (rack_ != nullptr)
+        rack_->closeEveryEditor();
+}
+
 void AudioEngine::togglePluginEditor(int channel, int slot)
 {
     if (rack_ != nullptr)

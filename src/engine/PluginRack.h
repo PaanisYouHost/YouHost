@@ -152,7 +152,9 @@ public:
     void setAudible(int channel, bool audible);
     void setAudibleAll(const std::array<bool, kMaxChannels>& audible);
     void openEditor(int channel, int slot);
+    void openEditorsOnChannel(int channel);
     void toggleEditor(int channel, int slot);
+    void closeEveryEditor();
     bool isEditorOpen(int channel, int slot) const;
     const PluginNoticeModel& pluginNotice() const noexcept { return notice_; }
     bool channelProtected(int channel) const;

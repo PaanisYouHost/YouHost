@@ -169,6 +169,8 @@ public:
     void toggleStereoLink(int channel);
     void setChannelExcluded(int channel, bool excluded);
     void openPluginEditor(int channel, int slot);
+    void openPluginEditorsOnChannel(int channel);
+    void closeAllPluginEditors();
     void togglePluginEditor(int channel, int slot);
     bool isPluginEditorOpen(int channel, int slot) const;
     const PluginNoticeModel& pluginNotice() const;

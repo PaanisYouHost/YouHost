@@ -32,6 +32,19 @@ NEW_SCALE = """    void setContentScaleFactor()
         // Logical points already include the screen. Passing the backing
         // scale, or passing 1 on a Retina display, makes Vastaus redraw at
         // the wrong size. The Audio Unit view does not get this call.
+        // Waves F6 and the shell will not attach a view until a scale is
+        // reported, so those names are the exception.
+        const auto pluginName = processor.getName();
+        const bool waves = pluginName.containsIgnoreCase ("Waves")
+                        || pluginName.containsIgnoreCase ("F6")
+                        || pluginName.containsIgnoreCase ("WaveShell");
+        if (waves && scaleInterface != nullptr)
+        {
+            float scale = getEffectiveScale();
+            if (auto* display = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                scale = jmax (1.0f, (float) display->scale);
+            [[maybe_unused]] const auto result = scaleInterface->setContentScaleFactor ((IPlugViewContentScaleSupport::ScaleFactor) scale);
+        }
         return;
        #else
         if (scaleInterface != nullptr)
