@@ -1018,12 +1018,6 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
         syncMetalDrawing();
     }
 
-    void minimisationStateChanged(bool isNowMinimised) override
-    {
-        juce::DocumentWindow::minimisationStateChanged(isNowMinimised);
-        syncMetalDrawing();
-    }
-
     void timerCallback() override
     {
         syncMetalDrawing();

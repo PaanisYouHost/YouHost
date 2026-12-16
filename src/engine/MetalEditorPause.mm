@@ -140,12 +140,21 @@ void copyDrawingEditorTitles(char* dest, int capacity) noexcept
     }
     return self;
 }
+
+- (void)dealloc
+{
+#if ! __has_feature(objc_arc)
+    [_pausedViews release];
+    [_hiddenViews release];
+    [super dealloc];
+#endif
+}
 @end
 
 @interface YHEditorMetalWatch : NSObject
-@property (nonatomic, weak) NSView* view;
+@property (nonatomic, assign) NSView* view;
 @property (nonatomic, copy) NSString* title;
-@property (nonatomic, weak) NSWindow* observed;
+@property (nonatomic, assign) NSWindow* observed;
 - (void)rebind;
 - (void)windowChanged:(NSNotification*)note;
 @end
@@ -272,6 +281,7 @@ static void applyMetalPause(NSView* root, const char* title, bool pause)
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 #if ! __has_feature(objc_arc)
+    [_title release];
     [super dealloc];
 #endif
 }
