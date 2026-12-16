@@ -343,7 +343,9 @@ struct TakeoverAdminInput
 
 inline void takeoverAppendRun(std::string& script, const std::string& name, const std::string& command)
 {
-    script += "run ";
+    // yh_run, not run: macOS /bin/sh rejected `run() {` (AppleScript error 2,
+    // unexpected '(') after the password. The path also contains a space.
+    script += "yh_run ";
     script += name;
     script += " ";
     script += command;
@@ -355,11 +357,11 @@ inline void takeoverAppendRun(std::string& script, const std::string& name, cons
 inline std::string takeoverAdminScript(const TakeoverAdminInput& input)
 {
     std::string script;
-    script += "#!/bin/sh\n";
+    script += "#!/bin/bash\n";
     script += "LOG=";
     script += takeoverShellQuote(input.logPath.empty() ? std::string("/tmp/youhost-takeover-admin.log") : input.logPath);
     script += "\n";
-    script += "run() {\n";
+    script += "yh_run() {\n";
     script += "  _name=\"$1\"\n";
     script += "  shift\n";
     script += "  \"$@\" >>\"$LOG\" 2>&1\n";
@@ -392,8 +394,8 @@ inline std::string takeoverAdminScript(const TakeoverAdminInput& input)
     }
     if (input.blockNetwork && ! input.pfRulesPath.empty())
     {
-        script += "run pf_enable pfctl -E\n";
-        script += "run pf_load pfctl -a com.apple/ambientaudio.takeover -f ";
+        script += "yh_run pf_enable pfctl -E\n";
+        script += "yh_run pf_load pfctl -a com.apple/ambientaudio.takeover -f ";
         script += takeoverShellQuote(input.pfRulesPath);
         script += "\n";
     }
@@ -403,7 +405,7 @@ inline std::string takeoverAdminScript(const TakeoverAdminInput& input)
         script += "mkdir -p \"/Library/LaunchDaemons\" || true\n";
         script += "cat > ";
         script += takeoverShellQuote(input.bootScriptPath);
-        script += " <<'END'\n#!/bin/sh\n";
+        script += " <<'END'\n#!/bin/bash\n";
         script += "PIDFILE=";
         script += takeoverShellQuote(input.pidPath);
         script += "\nFLAG=";
@@ -413,29 +415,29 @@ inline std::string takeoverAdminScript(const TakeoverAdminInput& input)
         script += "\nLOG=";
         script += takeoverShellQuote(input.logPath.empty() ? std::string("/tmp/youhost-takeover-admin.log") : input.logPath);
         script += "\n";
-        script += "pid_alive() {\n";
+        script += "yh_pid_alive() {\n";
         script += "  [ -f \"$PIDFILE\" ] || return 1\n";
         script += "  _pid=$(cat \"$PIDFILE\" 2>/dev/null || true)\n";
         script += "  [ -n \"$_pid\" ] || return 1\n";
         script += "  kill -0 \"$_pid\" 2>/dev/null\n";
         script += "}\n";
-        script += "run_requests() {\n";
+        script += "yh_run_requests() {\n";
         script += "  [ -d \"$REQ\" ] || return 0\n";
         script += "  for _req in \"$REQ\"/*.sh; do\n";
         script += "    [ -f \"$_req\" ] || continue\n";
-        script += "    sh \"$_req\" >>\"$LOG\" 2>&1 || true\n";
+        script += "    /bin/bash \"$_req\" >>\"$LOG\" 2>&1 || true\n";
         script += "    rm -f \"$_req\" || true\n";
         script += "  done\n";
         script += "}\n";
-        script += "if pid_alive && [ ! -f \"$FLAG\" ]; then\n";
-        script += "  while pid_alive; do\n";
+        script += "if yh_pid_alive && [ ! -f \"$FLAG\" ]; then\n";
+        script += "  while yh_pid_alive; do\n";
         script += "    if [ -f \"$FLAG\" ]; then break; fi\n";
-        script += "    run_requests\n";
+        script += "    yh_run_requests\n";
         script += "    sleep 2\n";
         script += "  done\n";
         script += "fi\n";
-        script += "run_requests\n";
-        script += "sh ";
+        script += "yh_run_requests\n";
+        script += "/bin/bash ";
         script += takeoverShellQuote(input.restorePath);
         script += " >>\"$LOG\" 2>&1 || true\n";
         script += "launchctl bootout system/";
@@ -458,14 +460,14 @@ inline std::string takeoverAdminScript(const TakeoverAdminInput& input)
         script += kTakeoverDaemonLabel;
         script += "</string>\n";
         script += "<key>RunAtLoad</key><true/>\n";
-        script += "<key>ProgramArguments</key><array><string>/bin/sh</string><string>";
+        script += "<key>ProgramArguments</key><array><string>/bin/bash</string><string>";
         script += input.bootScriptPath;
         script += "</string></array>\n";
         script += "</dict></plist>\nEND\n";
     }
     script += "cat > ";
     script += takeoverShellQuote(input.restorePath.empty() ? std::string("/tmp/youhost-restore.sh") : input.restorePath);
-    script += " <<'END'\n#!/bin/sh\n";
+    script += " <<'END'\n#!/bin/bash\n";
     if (input.saved.spotlightWasOn)
     {
         script += "mdutil -i on / >/dev/null 2>&1 || true\n";

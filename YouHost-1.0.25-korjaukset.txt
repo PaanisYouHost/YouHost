@@ -1,0 +1,10 @@
+﻿YouHost 1.0.25
+2026-12-16
+
+Muutokset versiosta 1.0.24
+- Take overin ylläpitäjäkomento kaatui komentosarjan virheeseen salasanan jälkeen. Se on korjattu.
+- Jos komento ei käynnisty, Mac jää ennalleen.
+
+Changes since 1.0.24
+- Take over's administrator step failed with a script error after the password. That is fixed.
+- If that step does not start, the Mac is left unchanged.

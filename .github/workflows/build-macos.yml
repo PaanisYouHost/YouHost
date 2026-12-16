@@ -33,6 +33,23 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
+      - name: Admin script syntax
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -Isrc tests/admin_script_check.cpp -o "${RUNNER_TEMP}/admin_script_check"
+          OUT="${RUNNER_TEMP}/Ambient Audio"
+          mkdir -p "${OUT}"
+          "${RUNNER_TEMP}/admin_script_check" "${OUT}/admin-apply.sh" > "${OUT}/parts.txt"
+          bash -n "${OUT}/admin-apply.sh"
+          if grep -nE '(^|[^A-Za-z_])run\(\) \{' "${OUT}/admin-apply.sh"; then
+            echo "admin-apply.sh still defines run()"
+            exit 1
+          fi
+          while IFS= read -r part; do
+            echo "bash -n ${part}"
+            bash -n "${part}"
+          done < "${OUT}/parts.txt"
+
       - name: Build
         run: cmake --build build --config Release --parallel
 
@@ -234,11 +251,34 @@ jobs:
           grep -q 'x86_64' "${RUNNER_TEMP}/youtakeover-lipo.txt"
           plutil -p "${APP}/Contents/Info.plist" | tee "${RUNNER_TEMP}/youtakeover-plist.txt"
           grep -q 'fi.ambientaudio.youtakeover' "${RUNNER_TEMP}/youtakeover-plist.txt"
+          SHORT=$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.plist")
+          BUILDV=$(plutil -extract CFBundleVersion raw "${APP}/Contents/Info.plist")
+          test "${SHORT}" = "1.0.1"
+          test "${BUILDV}" = "1.0.1"
+          HOST_ICON=$(find build -path '*YouHost.app/Contents/Resources/AppIcon.icns' -print -quit)
+          TAKE_ICON="${APP}/Contents/Resources/AppIcon.icns"
+          test -f "${HOST_ICON}"
+          test -f "${TAKE_ICON}"
+          if cmp -s "${HOST_ICON}" "${TAKE_ICON}"; then
+            echo "YouTakeover is still using YouHost's icon"
+            exit 1
+          fi
+          python3 - "${TAKE_ICON}" <<'PY'
+          import sys
+          data = open(sys.argv[1], "rb").read()
+          if not data.startswith(b"icns"):
+              raise SystemExit("not an icns")
+          need = [b"icp4", b"ic11", b"icp5", b"ic12", b"ic07", b"ic13", b"ic08", b"ic14", b"ic09", b"ic10"]
+          missing = [tag.decode() for tag in need if tag not in data]
+          if missing:
+              raise SystemExit("icon missing sizes: " + ", ".join(missing))
+          print("YouTakeover icon sizes ok", len(data))
+          PY
           rm -rf youtakeover-pack
           mkdir -p youtakeover-pack
           ditto "${APP}" "youtakeover-pack/YouTakeover.app"
           cp "YouTakeover-README.txt" "youtakeover-pack/YOU TAKEOVER.txt"
-          ZIP="YouTakeover-1.0.0-macOS.zip"
+          ZIP="YouTakeover-1.0.1-macOS.zip"
           rm -f "${ZIP}"
           ditto -c -k --keepParent "youtakeover-pack/YouTakeover.app" "${ZIP}"
           (cd youtakeover-pack && zip -g "../${ZIP}" "YOU TAKEOVER.txt")
@@ -249,7 +289,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YouTakeover-macOS-zip
-          path: YouTakeover-1.0.0-macOS.zip
+          path: YouTakeover-1.0.1-macOS.zip
           if-no-files-found: error
 
       - name: Attach zip to GitHub Release

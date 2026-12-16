@@ -109,8 +109,9 @@ bool takeoverRunAdminScript(const std::string& script, std::string& error, int& 
         }
         NSString* escaped = [path stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
         escaped = [escaped stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
-        // quoted form of keeps spaces in Application Support. The script itself exits 0.
-        NSString* source = [NSString stringWithFormat:@"do shell script \"/bin/sh \" & quoted form of \"%@\" with administrator privileges", escaped];
+        // ~/Library/Ambient Audio contains a space. quoted form of keeps it one argument.
+        // /bin/bash, not /bin/sh: sh rejected yh_run's predecessor `run() {` (error 2).
+        NSString* source = [NSString stringWithFormat:@"do shell script (\"/bin/bash \" & quoted form of \"%@\") with administrator privileges", escaped];
         NSAppleScript* apple = [[NSAppleScript alloc] initWithSource:source];
         NSDictionary* failure = nil;
         NSAppleEventDescriptor* result = [apple executeAndReturnError:&failure];

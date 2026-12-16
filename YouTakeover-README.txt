@@ -1,4 +1,4 @@
-YouTakeover 1.0.0
+YouTakeover 1.0.1
 
 Press ON and enter the administrator password. Cancel changes nothing.
 

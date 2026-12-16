@@ -5,7 +5,7 @@ if(POLICY CMP0135)
 endif()
 
 project(YouHost
-    VERSION 1.0.24
+    VERSION 1.0.25
     DESCRIPTION "Live plugin host and multitrack recorder"
     LANGUAGES C CXX)
 
@@ -78,13 +78,15 @@ target_link_libraries(YouHost PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
-set(YOUTAKEOVER_VERSION 1.0.0)
+set(YOUTAKEOVER_VERSION 1.0.1)
 
 juce_add_gui_app(YouTakeover
+    VERSION 1.0.1
+    BUILD_VERSION 1.0.1
     PRODUCT_NAME "YouTakeover"
     COMPANY_NAME "Ambient Audio"
     BUNDLE_ID fi.ambientaudio.youtakeover
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/YouHostIcon.png"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/youtakeover-icon.png"
     HARDENED_RUNTIME_ENABLED FALSE
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
@@ -107,6 +109,12 @@ target_link_libraries(YouTakeover PRIVATE
     juce::juce_recommended_warning_flags)
 
 if(APPLE)
+    # juceaide writes one icns size from the PNG. Replace it with the full set.
+    set(_youtakeover_generated_icon "${CMAKE_CURRENT_BINARY_DIR}/YouTakeover_artefacts/JuceLibraryCode/AppIcon.icns")
+    if(NOT EXISTS "${_youtakeover_generated_icon}")
+        message(FATAL_ERROR "YouTakeover AppIcon.icns was not generated")
+    endif()
+    file(COPY_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/YouTakeover.icns" "${_youtakeover_generated_icon}")
     target_sources(YouTakeover PRIVATE src/engine/Takeover.mm)
     target_link_libraries(YouTakeover PRIVATE
         "-framework CoreAudio"
