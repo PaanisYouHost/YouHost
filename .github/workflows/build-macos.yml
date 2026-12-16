@@ -274,6 +274,93 @@ jobs:
               raise SystemExit("icon missing sizes: " + ", ".join(missing))
           print("YouTakeover icon sizes ok", len(data))
           PY
+          python3 - "${TAKE_ICON}" resources/youtakeover-icon.png <<'PY'
+          import struct, sys, zlib
+
+          def read_png(data):
+              if data[:8] != b"\x89PNG\r\n\x1a\n":
+                  raise SystemExit("not a png")
+              i = 8
+              ihdr = None
+              idat = []
+              while i + 8 <= len(data):
+                  n = struct.unpack(">I", data[i:i + 4])[0]
+                  tag = data[i + 4:i + 8]
+                  chunk = data[i + 8:i + 8 + n]
+                  if tag == b"IHDR":
+                      ihdr = struct.unpack(">IIBBBBB", chunk)
+                  elif tag == b"IDAT":
+                      idat.append(chunk)
+                  elif tag == b"IEND":
+                      break
+                  i += 12 + n
+              w, h, bit, color, _comp, _filt, inter = ihdr
+              if (bit, color, inter) != (8, 6, 0):
+                  raise SystemExit(f"unexpected png {w}x{h} bit={bit} color={color}")
+              raw = zlib.decompress(b"".join(idat))
+              stride = w * 4
+              rows = []
+              prev = bytearray(stride)
+              p = 0
+              for _y in range(h):
+                  filt = raw[p]
+                  p += 1
+                  row = bytearray(raw[p:p + stride])
+                  p += stride
+                  if filt == 1:
+                      for x in range(stride):
+                          left = row[x - 4] if x >= 4 else 0
+                          row[x] = (row[x] + left) & 255
+                  elif filt == 2:
+                      for x in range(stride):
+                          row[x] = (row[x] + prev[x]) & 255
+                  elif filt == 3:
+                      for x in range(stride):
+                          left = row[x - 4] if x >= 4 else 0
+                          row[x] = (row[x] + ((left + prev[x]) // 2)) & 255
+                  elif filt == 4:
+                      for x in range(stride):
+                          a = row[x - 4] if x >= 4 else 0
+                          b = prev[x]
+                          c = prev[x - 4] if x >= 4 else 0
+                          base = a + b - c
+                          pa, pb, pc = abs(base - a), abs(base - b), abs(base - c)
+                          pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                          row[x] = (row[x] + pr) & 255
+                  elif filt != 0:
+                      raise SystemExit(f"png filter {filt}")
+                  rows.append(bytes(row))
+                  prev = row
+              return w, h, b"".join(rows)
+
+          def icns_pngs(data):
+              if data[:4] != b"icns":
+                  raise SystemExit("not an icns")
+              total = struct.unpack(">I", data[4:8])[0]
+              images = []
+              i = 8
+              while i + 8 <= total and i + 8 <= len(data):
+                  tag = data[i:i + 4]
+                  n = struct.unpack(">I", data[i + 4:i + 8])[0]
+                  blob = data[i + 8:i + n]
+                  if blob.startswith(b"\x89PNG"):
+                      images.append((tag.decode(), read_png(blob)))
+                  i += n
+              if not images:
+                  raise SystemExit("icns has no rendered png")
+              return images
+
+          icns_path, png_path = sys.argv[1], sys.argv[2]
+          source = read_png(open(png_path, "rb").read())
+          images = icns_pngs(open(icns_path, "rb").read())
+          largest = max(images, key=lambda item: item[1][0] * item[1][1])
+          same = [item for item in images if (item[1][0], item[1][1]) == (source[0], source[1])]
+          if not same or not any(item[1][2] == source[2] for item in same):
+              raise SystemExit("icns picture does not match youtakeover-icon.png")
+          if (largest[1][0], largest[1][1]) != (source[0] * 2, source[1] * 2):
+              raise SystemExit(f"largest icns image is {largest[1][0]}x{largest[1][1]}, expected {source[0] * 2}x{source[1] * 2}")
+          print(f"largest {largest[0]} {largest[1][0]}x{largest[1][1]} matches {png_path}")
+          PY
           rm -rf youtakeover-pack
           mkdir -p youtakeover-pack
           ditto "${APP}" "youtakeover-pack/YouTakeover.app"
