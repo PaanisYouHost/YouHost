@@ -3544,7 +3544,7 @@ void PluginRack::openEditor(int channel, int slot)
             // the message thread. The audio thread does not wait.
             job->editor = job->plugin->instance->createEditorAndMakeActive();
             if (job->editor == nullptr)
-                job->editor = job->plugin->instance->createEditor();
+                job->editor = job->plugin->instance->createEditorIfNeeded();
         }
     }
     catch (...)
