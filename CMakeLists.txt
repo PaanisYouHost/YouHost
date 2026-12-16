@@ -236,6 +236,7 @@ if(APPLE)
         src/engine/QuitGuard.cpp
         src/engine/QuitGuard.mm
         src/engine/PluginRack.cpp
+        src/engine/MetalEditorPause.mm
         src/engine/Recorder.cpp
         src/engine/SessionDisk.cpp
         src/engine/SessionDocument.cpp
