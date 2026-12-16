@@ -6128,7 +6128,8 @@ void testBeta090()
     CHECK(engageSrc.find("steps that do not need") == std::string::npos);
     CHECK(readWorkspaceFile("src/engine/Takeover.mm").find("AppleScript error") != std::string::npos);
     CHECK(readWorkspaceFile("src/engine/Takeover.mm").find("quoted form of") != std::string::npos);
-    CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("openPluginEditorsOnChannel") != std::string::npos);
+    CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("openPluginEditor") != std::string::npos);
+    CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("openPluginEditorsOnChannel") == std::string::npos);
     CHECK(readWorkspaceFile("src/ui/PluginPage.cpp").find("closeAllPluginEditors") != std::string::npos);
     CHECK(youhost::shortcutHelpText().find("Shift-click a plugin slot") != std::string::npos);
     CHECK(youhost::shortcutHelpText().find("Option-click a plugin slot") != std::string::npos);
