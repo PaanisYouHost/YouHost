@@ -156,6 +156,7 @@ public:
     void toggleEditor(int channel, int slot);
     void closeEveryEditor();
     bool isEditorOpen(int channel, int slot) const;
+    bool hasOpenEditor() const noexcept;
     const PluginNoticeModel& pluginNotice() const noexcept { return notice_; }
     bool channelProtected(int channel) const;
     // 1 OK, 2 Cancel, 3 Retry, 4 Bypass plugin, 5 dismiss the restored box.

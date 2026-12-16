@@ -3221,7 +3221,15 @@ void MainComponent::refresh()
     if (transport.mode == TransportMode::recording)
         engine_.touchSession();
     timeline_.setWaveformGain(engine_.waveformGain());
-    timeline_.setTransport(transport);
+    const bool editorsOpen = engine_.hasOpenPluginEditor();
+    const bool transportMoving = transport.mode == TransportMode::playing || transport.mode == TransportMode::recording;
+    if (! editorsOpen || transportMoving || transport.position != lastTimelinePosition_
+        || static_cast<int>(transport.mode) != lastTimelineMode_)
+    {
+        timeline_.setTransport(transport);
+        lastTimelinePosition_ = transport.position;
+        lastTimelineMode_ = static_cast<int>(transport.mode);
+    }
     timeLabel_.setText(timecodeText(transport.position, transport.sampleRate), juce::dontSendNotification);
     const bool showingRecord = transport.mode == TransportMode::recording;
     const bool playing = transport.mode == TransportMode::playing;
@@ -3255,10 +3263,17 @@ void MainComponent::refresh()
     leftScale_.setScale(showPeak_, rmsReferenceDb_, false);
     rightScale_.setScale(showPeak_, rmsReferenceDb_, true);
 
-    publishMeters(false);
+    // Plugin editors, especially Waves, draw on this same thread. Meters and
+    // the rack stay live, but they do not repaint on every 30 Hz tick while a
+    // plugin window is open.
+    ++editorPaintTick_;
+    const bool lightEditors = editorsOpen && (editorPaintTick_ % 3) != 0;
+    if (! lightEditors)
+        publishMeters(false);
     layoutMeters();
     pluginPage_.setMeterMode(showPeak_, rmsReferenceDb_);
-    pluginPage_.refresh();
+    if (! lightEditors)
+        pluginPage_.refresh();
     const int cpuNow = engine_.callbackCpuPercent();
     std::string statusKey = engine_.missingCardStatus().isNotEmpty() ? engine_.missingCardStatus().toStdString()
                                                                      : engine_.cardMenuName().toStdString();

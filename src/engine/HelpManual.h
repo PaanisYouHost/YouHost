@@ -15,7 +15,7 @@ Two basic rules
 
 What's new
 ----------
-- 1.0.25: Take over's administrator step no longer fails with a script error after the password. The Mac stays unchanged if that step does not start. Shift-click a plugin slot opens that plugin in its own window and leaves every window that is already open alone, so you can open the ones you want side by side. A normal click is unchanged. Option-click a plugin slot closes every open plugin window. Nothing opens by itself.
+- 1.0.25: Take over's administrator step no longer fails with a script error after the password. The Mac stays unchanged if that step does not start. Shift-click a plugin slot opens that plugin in its own window and leaves every window that is already open alone, so you can open the ones you want side by side. A normal click is unchanged. Option-click a plugin slot closes every open plugin window and leaves YouHost running. Nothing opens by itself. Quitting asks "Are you sure you want to quit YouHost?" Cancel is the default. A hidden, minimised, or covered plugin window stops its Metal drawing so Waves cannot stall the main thread. A stall longer than 250 ms is written to the log with the plugin window name.
 - 1.0.24: Take over asks for the administrator password before anything changes. Cancel changes nothing. When it is on, YouHost stays and other apps, menu-bar helpers, and background services are turned off. An app you open yourself stays open. The Take over menu turns services, Wi-Fi, internet, and audio devices back on. The CPU window's thread bars and Plugins update live. Waves F6's window is opened on the message thread and the open time is written to the log. Option-click a plugin slot closes every open plugin window.
 - 1.0.22: Plugin chains that fit the buffer stay on the audio thread, and the audio thread does not sleep while a helper runs. The transport shows recorded time and disk time left, as hours and minutes. Take over (7, and the Windows menu after Markers) is offered after a session is created and changes the Mac only after you press it. A locked recording does not change the timeline size. A closed group can be dragged left or right and opens where you left it.
 - 1.0.17: While a card is open, YouHost joins that card's audio workgroup and turns App Nap and idle sleep off. A plugin is warmed up with silent blocks before it is heard, which does not add latency. GIG lists Spotlight, Time Machine, updates, Wi-Fi, and Bluetooth, each with one hint. The big SYNC LOST button opens an explanation, and OK closes it completely. A small blinking box appears only when the card comes back by itself. A plugin window that fails says what happened and what to do, and the slot shows the same short note.
@@ -81,7 +81,7 @@ What's new
 - Stereo link: right-click > Stereo link with ch N+1, or click LINK on the odd channel (1–2, 3–4…). Recording stays one mono WAV per channel.
 - Drag = move a plugin. Option+drag = copy it with its settings.
 - Shift-click a plugin slot: open that plugin's window. Windows that are already open stay open, so you can open exactly the plugins you want side by side. Nothing else opens. A normal click is unchanged.
-- Option-click a plugin slot: close every open plugin window. Option applies to all.
+- Option-click a plugin slot: close every open plugin window. YouHost stays open. Option applies to all.
 - Output gain (dB box): −9 to +9 dB. Option-click resets to 0. Not written to the WAV.
 - ALL PLUGIN BYPASS bypasses every plugin (lights amber).
 - LATENCY (5): Global (default) or Per group.
@@ -137,7 +137,7 @@ Key                   Action
 6                     MARKERS
 7                     Take over
 Shift+click slot      Open that plugin and keep the other plugin windows open
-Option+click slot     Close every open plugin window
+Option+click slot     Close every open plugin window (YouHost stays open)
 S                     Scanner (SCAN)
 Space                 Play / Stop
 Cmd+Space             Record immediately

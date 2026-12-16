@@ -206,6 +206,9 @@ private:
     int page_ = 1;
     int hintPage_ = -1;
     int pollDivider_ = 0;
+    int editorPaintTick_ = 0;
+    std::int64_t lastTimelinePosition_ = -1;
+    int lastTimelineMode_ = -1;
     bool logoTried_ = false;
     juce::Image logo_;
     std::unique_ptr<BrandMark> brand_;

@@ -58,6 +58,7 @@
 #include "engine/PluginLoadPace.h"
 #include "engine/PluginMoves.h"
 #include "engine/StallWatch.h"
+#include "engine/MetalEditorPause.h"
 #include "engine/SessionFormat.h"
 #include "engine/TimelineLanes.h"
 #include "engine/TimelineZoom.h"
@@ -1645,6 +1646,18 @@ void testInsertMenuAndStall()
     CHECK(youhost::messageStallMatters(youhost::kPhaseMessage));
     CHECK(youhost::kMessageBusyLimitNs == 500000000LL);
     CHECK(youhost::kMessageBusyLimitNs < youhost::kStallLimitNs);
+    CHECK(youhost::kMessageDrawStallLogNs == 250000000LL);
+    CHECK(youhost::kMessageDrawStallLogNs < youhost::kMessageBusyLimitNs);
+    CHECK(youhost::editorMetalShouldPause(false, false, false));
+    CHECK(youhost::editorMetalShouldPause(true, true, false));
+    CHECK(youhost::editorMetalShouldPause(true, false, true));
+    CHECK(! youhost::editorMetalShouldPause(true, false, false));
+    const auto rackSrc = readWorkspaceFile("src/engine/PluginRack.cpp");
+    const auto engineSrcEarly = readWorkspaceFile("src/engine/AudioEngine.cpp");
+    CHECK(rackSrc.find("pausePluginEditorDrawing") != std::string::npos);
+    CHECK(rackSrc.find("syncPluginEditorDrawing") != std::string::npos);
+    CHECK(engineSrcEarly.find("message stall ") != std::string::npos);
+    CHECK(engineSrcEarly.find("drawing \\\"") != std::string::npos);
     CHECK(youhost::messageStallMatters(youhost::kPhaseLoad));
     CHECK(youhost::messageStallMatters(youhost::kPhasePrepare));
 
@@ -4360,6 +4373,8 @@ void testReleaseChecklist()
              && appSrc.find("systemRequestedQuit") != std::string::npos
              && appSrc.find("installCommandQuitMonitor") != std::string::npos
              && readWorkspaceFile("src/engine/QuitGuard.mm").find("installCommandQuitMonitor") != std::string::npos
+             && readWorkspaceFile("src/engine/QuitGuard.mm").find("Are you sure you want to quit YouHost?") != std::string::npos
+             && appSrc.find("isAltDown()") != std::string::npos
              && readWorkspaceFile("src/ui/MainComponent.cpp").find("commandQuitPromptsForUnsaved") != std::string::npos
              && youhost::commandQuitAlwaysReachesApp()
              && ! youhost::commandQuitPromptsForUnsaved(false, true)

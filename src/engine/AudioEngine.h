@@ -173,6 +173,7 @@ public:
     void closeAllPluginEditors();
     void togglePluginEditor(int channel, int slot);
     bool isPluginEditorOpen(int channel, int slot) const;
+    bool hasOpenPluginEditor() const noexcept;
     const PluginNoticeModel& pluginNotice() const;
     void respondPluginNotice(int action);
     bool channelProtected(int channel) const;

@@ -41,6 +41,10 @@ public:
 
     void closeButtonPressed() override
     {
+        // macOS sends close to every window when Option is held. That click
+        // only closes plugin editors. It must not quit YouHost.
+        if (juce::ModifierKeys::getCurrentModifiers().isAltDown())
+            return;
         armUserQuit();
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
     }
@@ -173,6 +177,21 @@ void YouHostApplication::systemRequestedQuit()
         if (settings_ != nullptr)
             appendHostLog(*settings_, "quit refused: not requested by the user");
         return;
+    }
+
+    if (! macQuitIsSystemShutdown())
+    {
+        static bool confirming = false;
+        if (confirming)
+            return;
+        confirming = true;
+        const bool quit = confirmQuitYouHost();
+        confirming = false;
+        if (! quit)
+        {
+            revokeProcessExit();
+            return;
+        }
     }
 
     if (mainWindow_ != nullptr)

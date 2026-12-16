@@ -40,6 +40,7 @@ target_sources(YouHost PRIVATE
     src/engine/PluginFault.cpp
     src/engine/PluginBridge.cpp
     src/engine/QuitGuard.cpp
+    src/engine/MetalEditorPause.cpp
     src/engine/PluginRack.cpp
     src/engine/Recorder.cpp
     src/engine/SessionDisk.cpp
@@ -124,14 +125,16 @@ if(APPLE)
 endif()
 
 if(APPLE)
-    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm src/engine/Takeover.mm)
+    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm src/engine/Takeover.mm src/engine/MetalEditorPause.mm)
     target_link_libraries(YouHost PRIVATE
         "-framework AudioUnit"
         "-framework CoreAudioKit"
         "-framework CoreAudio"
         "-framework CoreFoundation"
         "-framework IOKit"
-        "-framework Foundation")
+        "-framework Foundation"
+        "-framework MetalKit"
+        "-framework QuartzCore")
 endif()
 
 add_executable(YouHostTests tests/engine_tests.cpp)

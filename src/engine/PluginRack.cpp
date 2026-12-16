@@ -16,6 +16,7 @@
 #include "CrashJournal.h"
 #include "WindowFit.h"
 #include "PluginFault.h"
+#include "MetalEditorPause.h"
 #include "PluginPrime.h"
 #include "PluginSchedule.h"
 #include "StateSnapshot.h"
@@ -931,7 +932,7 @@ juce::String pluginLogLine(const char* phase,
     return juce::String::fromUTF8(line.c_str());
 }
 
-struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::ComponentListener
+struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::ComponentListener, private juce::Timer
 {
     EditorWindow(const juce::String& title, std::function<void(int, int)> onClose, AppSettings* settings, juce::String key)
         : juce::DocumentWindow(title, theme::background, juce::DocumentWindow::closeButton),
@@ -940,10 +941,15 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
           key_(std::move(key))
     {
         setUsingNativeTitleBar(true);
+        // Waves can add its MTKView after the window is shown, and macOS can
+        // cover the window without a further JUCE callback. Recheck drawing.
+        startTimer(500);
     }
 
     ~EditorWindow() override
     {
+        stopTimer();
+        stopMetalDrawing();
         if (auto* content = getContentComponent())
             content->removeComponentListener(this);
         if (settings_ != nullptr && key_.isNotEmpty())
@@ -983,8 +989,49 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
         usePluginSize_ = true;
     }
 
+    void* nativeView() const
+    {
+        if (auto* peer = getPeer())
+            return peer->getNativeHandle();
+        if (auto* content = getContentComponent())
+            return content->getWindowHandle();
+        return nullptr;
+    }
+
+    // Stop MTKView before the window is hidden or covered. Deleting the editor
+    // component on this turn is not safe: an Audio Unit remote view can still
+    // deliver a callback. The grave queue deletes the editor a few turns later.
+    // Pausing and hiding the metal views stops nextDrawable immediately.
+    void stopMetalDrawing()
+    {
+        pausePluginEditorDrawing(nativeView(), getName().toRawUTF8());
+    }
+
+    void syncMetalDrawing()
+    {
+        syncPluginEditorDrawing(nativeView(), getName().toRawUTF8(), isVisible(), isMinimised());
+    }
+
+    void visibilityChanged() override
+    {
+        juce::DocumentWindow::visibilityChanged();
+        syncMetalDrawing();
+    }
+
+    void minimisationStateChanged(bool isNowMinimised) override
+    {
+        juce::DocumentWindow::minimisationStateChanged(isNowMinimised);
+        syncMetalDrawing();
+    }
+
+    void timerCallback() override
+    {
+        syncMetalDrawing();
+    }
+
     void quiesce()
     {
+        stopMetalDrawing();
         if (auto* content = getContentComponent())
         {
             if (auto* timed = dynamic_cast<juce::Timer*>(content))
@@ -3279,6 +3326,15 @@ bool PluginRack::isEditorOpen(int channel, int slot) const
     return editors_[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] != nullptr;
 }
 
+bool PluginRack::hasOpenEditor() const noexcept
+{
+    for (const auto& row : editors_)
+        for (const auto& editor : row)
+            if (editor != nullptr)
+                return true;
+    return false;
+}
+
 void PluginRack::scheduleDeferredEditor(int channel, int slot)
 {
     if (! validSlot(channel, slot) || quitting_)
@@ -3410,11 +3466,17 @@ void PluginRack::openEditor(int channel, int slot)
             plugin->description.name.isNotEmpty() ? plugin->description.name : "Plugin",
             [this, alive](int editorChannel, int editorSlot)
             {
-                juce::MessageManager::callAsync([this, alive, editorChannel, editorSlot]
+                // Capture Option now. The async close runs after the click, and
+                // AppKit would otherwise close every window, including YouHost.
+                const bool option = juce::ModifierKeys::getCurrentModifiers().isAltDown();
+                juce::MessageManager::callAsync([this, alive, editorChannel, editorSlot, option]
                 {
                     if (! alive->load(std::memory_order_acquire))
                         return;
-                    closeEditor(editorChannel, editorSlot);
+                    if (option)
+                        closeEveryEditor();
+                    else
+                        closeEditor(editorChannel, editorSlot);
                 });
             },
             settings_,
@@ -3611,9 +3673,26 @@ void PluginRack::closeEditor(int channel, int slot)
 
 void PluginRack::closeAllEditors()
 {
-    for (int channel = 0; channel < kMaxChannels; ++channel)
-        for (int slot = 0; slot < kSlotsPerChannel; ++slot)
-            closeEditor(channel, slot);
+    // Move every window out first and drop its close callback, so hiding one
+    // cannot re-enter this loop or ask YouHost to quit.
+    std::vector<std::unique_ptr<EditorWindow>> windows;
+    for (auto& row : editors_)
+    {
+        for (auto& editor : row)
+        {
+            if (editor == nullptr)
+                continue;
+            editor->onClose_ = nullptr;
+            windows.push_back(std::move(editor));
+        }
+    }
+    for (auto& window : windows)
+    {
+        if (window == nullptr)
+            continue;
+        window->setVisible(false);
+        bury(nullptr, std::move(window));
+    }
 }
 
 void PluginRack::closeEveryEditor()
