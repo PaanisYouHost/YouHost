@@ -1010,7 +1010,7 @@ public:
                 button.setColour(juce::TextButton::buttonColourId, juce::Colour(fillArgb));
                 button.setColour(juce::TextButton::textColourOffId, juce::Colour(textArgb));
             }
-            juce::String tip = "Drag to move this plugin. Option-drag copies it. A drag is ignored while a plugin on that channel is still loading.";
+            juce::String tip = "Drag to move this plugin. Option-drag copies it. Shift-click opens this plugin and keeps other plugin windows open. Option-click closes every open plugin window. A drag is ignored while a plugin on that channel is still loading.";
             if (source.occupied)
             {
                 tip << "\n" << source.inputChannels << " in / " << source.outputChannels << " out, latency "
@@ -1218,6 +1218,20 @@ private:
     void slotClicked(int slot)
     {
         const auto snap = engine_.channelSnapshot(channel_).slots[static_cast<std::size_t>(slot)];
+        const auto mods = juce::ModifierKeys::getCurrentModifiers();
+        // Option closes every open plugin window. Shift opens only this slot and
+        // leaves windows that are already open alone. A plain click is unchanged.
+        if (mods.isAltDown())
+        {
+            engine_.closeAllPluginEditors();
+            return;
+        }
+        if (mods.isShiftDown())
+        {
+            if (snap.liveInstance)
+                engine_.openPluginEditor(channel_, slot);
+            return;
+        }
         // No live instance opens the list. After a crash the slot is empty,
         // including ch 1 slot 1, and the click must not try to open a missing editor.
         if (slotClickOpensPluginList(snap.liveInstance, snap.loading))

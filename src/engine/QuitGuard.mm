@@ -30,6 +30,52 @@ void installCommandQuitMonitor() noexcept
     }];
 }
 
+bool macQuitIsSystemShutdown() noexcept
+{
+    @autoreleasepool
+    {
+        NSAppleEventDescriptor* event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+        if (event == nil)
+            return false;
+        // kAEQuitReason ('why?'). Logout and shutdown must not wait on a dialog.
+        NSAppleEventDescriptor* why = [event paramDescriptorForKeyword:'why?'];
+        if (why == nil)
+            return false;
+        const OSType reason = [why enumCodeValue];
+        switch (reason)
+        {
+            case 'logo': // kAELogOut
+            case 'rlgo': // kAEReallyLogOut
+            case 'rest': // kAERestart
+            case 'shut': // kAEShutDown
+            case 'rrst': // kAEShowRestartDialog
+                return true;
+            default:
+                return false;
+        }
+    }
+}
+
+bool confirmQuitYouHost() noexcept
+{
+    @autoreleasepool
+    {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.messageText = @"Are you sure you want to quit YouHost?";
+        NSButton* quitButton = [alert addButtonWithTitle:@"Quit"];
+        NSButton* cancelButton = [alert addButtonWithTitle:@"Cancel"];
+        // Return and Escape cancel. Quit has to be clicked.
+        [quitButton setKeyEquivalent:@""];
+        [cancelButton setKeyEquivalent:@"\r"];
+        [cancelButton setKeyEquivalentModifierMask:0];
+        const NSModalResponse response = [alert runModal];
+#if ! __has_feature(objc_arc)
+        [alert release];
+#endif
+        return response == NSAlertFirstButtonReturn;
+    }
+}
+
 bool macCurrentEventIsUserQuit() noexcept
 {
     @autoreleasepool

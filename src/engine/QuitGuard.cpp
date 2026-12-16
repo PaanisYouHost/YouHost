@@ -131,6 +131,23 @@ void allowProcessExit() noexcept
     processExitAllowed.store(1, std::memory_order_release);
 }
 
+void revokeProcessExit() noexcept
+{
+    processExitAllowed.store(0, std::memory_order_release);
+}
+
+#if ! defined(__APPLE__)
+bool macQuitIsSystemShutdown() noexcept
+{
+    return false;
+}
+
+bool confirmQuitYouHost() noexcept
+{
+    return true;
+}
+#endif
+
 bool consumeUserQuit() noexcept
 {
     return userQuitArmed.exchange(0, std::memory_order_acq_rel) != 0;

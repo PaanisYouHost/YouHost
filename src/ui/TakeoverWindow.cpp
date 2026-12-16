@@ -9,8 +9,8 @@ namespace youhost
 namespace
 {
 
-constexpr int kWidth = 560;
-constexpr int kHeight = 460;
+constexpr int kWidth = 640;
+constexpr int kHeight = 720;
 
 } // namespace
 
@@ -54,7 +54,7 @@ public:
         area.removeFromTop(6);
         graphics.setColour(theme::dim);
         graphics.setFont(juce::Font(juce::FontOptions(14.0f)));
-        graphics.drawFittedText(kTakeoverBody, area.removeFromTop(220), juce::Justification::topLeft, 12);
+        graphics.drawFittedText(kTakeoverBody, area.removeFromTop(460), juce::Justification::topLeft, 24);
         area.removeFromTop(8);
         graphics.setColour(note_.isEmpty() ? theme::fainter : theme::text);
         graphics.drawFittedText(note_.isEmpty() ? juce::String("Shortcut: ") + kTakeoverShortcut : note_,

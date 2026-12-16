@@ -17,6 +17,7 @@
 #include "SessionFiles.h"
 #include "SessionNames.h"
 #include "StallWatch.h"
+#include "MetalEditorPause.h"
 #include "CpuMeter.h"
 #include "GroupEdit.h"
 #include "VersionLabel.h"
@@ -140,7 +141,7 @@ public:
         installStallHandler();
         while (! threadShouldExit())
         {
-            wait(500);
+            wait(100);
             if (threadShouldExit())
                 return;
             logIfStalled();
@@ -155,10 +156,26 @@ private:
         const auto messageBeat = clock.messageNs.load(std::memory_order_relaxed);
         const auto audioBeat = clock.audioNs.load(std::memory_order_relaxed);
         const int messagePhase = clock.messagePhase.load(std::memory_order_relaxed);
+        const auto messageAge = (messageBeat > 0 && now > messageBeat) ? now - messageBeat : 0;
         const bool message = messageStallMatters(messagePhase)
-                             && beatIsStale(now, messageBeat, kMessageBusyLimitNs);
+                             && messageAge > kMessageBusyLimitNs;
         const bool audio = clock.audioLive.load(std::memory_order_relaxed) != 0
                            && beatIsStale(now, audioBeat, kStallLimitNs);
+        if (messageAge <= kMessageDrawStallLogNs)
+            drawStallNoted_ = false;
+        else if (messageStallMatters(messagePhase) && ! drawStallNoted_)
+        {
+            drawStallNoted_ = true;
+            char drawing[160] {};
+            copyDrawingEditorTitles(drawing, static_cast<int>(sizeof(drawing)));
+            juce::String line = "message stall " + juce::String(static_cast<std::int64_t>(messageAge / 1000000))
+                                + " ms phase=" + stallPhaseName(messagePhase);
+            if (drawing[0] != '\0')
+                line += " drawing \"" + juce::String(drawing) + "\"";
+            else
+                line += " drawing none";
+            appendHostLog(settings_, line);
+        }
         if (! message && ! audio)
             return;
         const auto previous = stallLoggedNs.load(std::memory_order_relaxed);
@@ -178,6 +195,15 @@ private:
         line += " plugins=" + juce::String(clock.activePlugins.load(std::memory_order_relaxed));
         if (names[0] != '\0')
             line += " " + juce::String(names);
+        if (message)
+        {
+            char drawing[160] {};
+            copyDrawingEditorTitles(drawing, static_cast<int>(sizeof(drawing)));
+            if (drawing[0] != '\0')
+                line += " drawing \"" + juce::String(drawing) + "\"";
+            else
+                line += " drawing none";
+        }
         appendHostLog(settings_, line);
 
         const auto file = hostLogFile(settings_);
@@ -210,6 +236,7 @@ private:
     }
 
     AppSettings& settings_;
+    bool drawStallNoted_ = false;
 };
 
 #if JUCE_MAC
@@ -2825,6 +2852,18 @@ void AudioEngine::openPluginEditor(int channel, int slot)
         rack_->openEditor(channel, slot);
 }
 
+void AudioEngine::openPluginEditorsOnChannel(int channel)
+{
+    if (rack_ != nullptr)
+        rack_->openEditorsOnChannel(channel);
+}
+
+void AudioEngine::closeAllPluginEditors()
+{
+    if (rack_ != nullptr)
+        rack_->closeEveryEditor();
+}
+
 void AudioEngine::togglePluginEditor(int channel, int slot)
 {
     if (rack_ != nullptr)
@@ -2850,6 +2889,11 @@ bool AudioEngine::channelProtected(int channel) const
 bool AudioEngine::isPluginEditorOpen(int channel, int slot) const
 {
     return rack_ != nullptr && rack_->isEditorOpen(channel, slot);
+}
+
+bool AudioEngine::hasOpenPluginEditor() const noexcept
+{
+    return rack_ != nullptr && rack_->hasOpenEditor();
 }
 
 void AudioEngine::setRecordArmed(int channel, bool armed)

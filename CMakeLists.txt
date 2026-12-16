@@ -5,7 +5,7 @@ if(POLICY CMP0135)
 endif()
 
 project(YouHost
-    VERSION 1.0.23
+    VERSION 1.0.25
     DESCRIPTION "Live plugin host and multitrack recorder"
     LANGUAGES C CXX)
 
@@ -40,6 +40,7 @@ target_sources(YouHost PRIVATE
     src/engine/PluginFault.cpp
     src/engine/PluginBridge.cpp
     src/engine/QuitGuard.cpp
+    src/engine/MetalEditorPause.cpp
     src/engine/PluginRack.cpp
     src/engine/Recorder.cpp
     src/engine/SessionDisk.cpp
@@ -78,15 +79,62 @@ target_link_libraries(YouHost PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+set(YOUTAKEOVER_VERSION 1.0.1)
+
+juce_add_gui_app(YouTakeover
+    VERSION 1.0.1
+    BUILD_VERSION 1.0.1
+    PRODUCT_NAME "YouTakeover"
+    COMPANY_NAME "Ambient Audio"
+    BUNDLE_ID fi.ambientaudio.youtakeover
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/youtakeover-icon.png"
+    HARDENED_RUNTIME_ENABLED FALSE
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+target_sources(YouTakeover PRIVATE
+    src/youtakeover/YouTakeoverMain.cpp
+    src/youtakeover/YouTakeoverApplication.cpp
+    src/engine/Takeover.cpp)
+
+target_include_directories(YouTakeover PRIVATE src)
+
+target_compile_definitions(YouTakeover PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    YOUTAKEOVER_VERSION="${YOUTAKEOVER_VERSION}")
+
+target_link_libraries(YouTakeover PRIVATE
+    juce::juce_gui_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 if(APPLE)
-    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm src/engine/Takeover.mm)
+    # juceaide writes one icns size from the PNG. Replace it with the full set.
+    set(_youtakeover_generated_icon "${CMAKE_CURRENT_BINARY_DIR}/YouTakeover_artefacts/JuceLibraryCode/AppIcon.icns")
+    if(NOT EXISTS "${_youtakeover_generated_icon}")
+        message(FATAL_ERROR "YouTakeover AppIcon.icns was not generated")
+    endif()
+    file(COPY_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/YouTakeover.icns" "${_youtakeover_generated_icon}")
+    target_sources(YouTakeover PRIVATE src/engine/Takeover.mm)
+    target_link_libraries(YouTakeover PRIVATE
+        "-framework CoreAudio"
+        "-framework CoreFoundation"
+        "-framework Foundation"
+        "-framework AppKit")
+endif()
+
+if(APPLE)
+    target_sources(YouHost PRIVATE src/engine/LivePower.mm src/engine/QuitGuard.mm src/engine/Takeover.mm src/engine/MetalEditorPause.mm)
     target_link_libraries(YouHost PRIVATE
         "-framework AudioUnit"
         "-framework CoreAudioKit"
         "-framework CoreAudio"
         "-framework CoreFoundation"
         "-framework IOKit"
-        "-framework Foundation")
+        "-framework Foundation"
+        "-framework MetalKit"
+        "-framework QuartzCore")
 endif()
 
 add_executable(YouHostTests tests/engine_tests.cpp)
@@ -188,6 +236,7 @@ if(APPLE)
         src/engine/QuitGuard.cpp
         src/engine/QuitGuard.mm
         src/engine/PluginRack.cpp
+        src/engine/MetalEditorPause.mm
         src/engine/Recorder.cpp
         src/engine/SessionDisk.cpp
         src/engine/SessionDocument.cpp

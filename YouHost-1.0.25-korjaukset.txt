@@ -1,0 +1,22 @@
+﻿YouHost 1.0.25
+2026-12-16
+
+Muutokset versiosta 1.0.24
+- Take overin ylläpitäjäkomento kaatui komentosarjan virheeseen salasanan jälkeen. Se on korjattu.
+- Jos komento ei käynnisty, Mac jää ennalleen.
+- Shift-napsautus avaa vain napsautetun pluginin. Jo auki olevat ikkunat jäävät auki.
+- Optio-napsautus sulkee vain plugin-ikkunat. YouHost ei sammu eikä kaadu.
+- Lopetus kysyy: Are you sure you want to quit YouHost? Peruuta on oletus. Sammutus ja uloskirjautuminen eivät kysy.
+- Piilotettu, pienennetty tai peitetty plugin-ikkuna ei enää piirrä Metallilla. Waves ei jää odottamaan drawablea.
+- Jos pääsäie jumittuu yli 250 ms, lokiin kirjoitetaan se ja piirtävän plugin-ikkunan nimi.
+- Plugin-ikkuna on pluginin omassa koossa, mittakaava 1. De-Feedbackin Mute ei enää osu vahvuusmittarin kohdalle.
+
+Changes since 1.0.24
+- Take over's administrator step failed with a script error after the password. That is fixed.
+- If that step does not start, the Mac is left unchanged.
+- Shift-click opens only the plugin you click and keeps windows that are already open.
+- Option-click closes only plugin windows. It does not quit or crash YouHost.
+- Quitting asks: Are you sure you want to quit YouHost? Cancel is the default. Shutdown and logout do not ask.
+- A hidden, minimised, or covered plugin window stops Metal drawing, so Waves does not wait on a drawable.
+- A main-thread stall longer than 250 ms is written to the log with the plugin window that was drawing.
+- A plugin window is hosted at the plugin's own size, at scale 1. De-Feedback's Mute is no longer under the strength meter.

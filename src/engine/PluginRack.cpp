@@ -16,6 +16,7 @@
 #include "CrashJournal.h"
 #include "WindowFit.h"
 #include "PluginFault.h"
+#include "MetalEditorPause.h"
 #include "PluginPrime.h"
 #include "PluginSchedule.h"
 #include "StateSnapshot.h"
@@ -714,8 +715,11 @@ struct PluginRack::RealtimePool
         if (count == 1 || threads_.empty() || stop_.load(std::memory_order_acquire))
         {
             lastWaitNs_ = 0;
+            const auto began = steadyNs();
             for (int index = 0; index < count; ++index)
                 rack->processJob(index);
+            if (count > 0)
+                rack->addCoreNs(0, steadyNs() - began);
             return;
         }
 
@@ -928,7 +932,7 @@ juce::String pluginLogLine(const char* phase,
     return juce::String::fromUTF8(line.c_str());
 }
 
-struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::ComponentListener
+struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::ComponentListener, private juce::Timer
 {
     EditorWindow(const juce::String& title, std::function<void(int, int)> onClose, AppSettings* settings, juce::String key)
         : juce::DocumentWindow(title, theme::background, juce::DocumentWindow::closeButton),
@@ -937,10 +941,15 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
           key_(std::move(key))
     {
         setUsingNativeTitleBar(true);
+        // Waves can add its MTKView after the window is shown, and macOS can
+        // cover the window without a further JUCE callback. Recheck drawing.
+        startTimer(500);
     }
 
     ~EditorWindow() override
     {
+        stopTimer();
+        stopMetalDrawing();
         if (auto* content = getContentComponent())
             content->removeComponentListener(this);
         if (settings_ != nullptr && key_.isNotEmpty())
@@ -980,8 +989,81 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
         usePluginSize_ = true;
     }
 
+    void* nativeView() const
+    {
+        if (auto* peer = getPeer())
+            return peer->getNativeHandle();
+        if (auto* content = getContentComponent())
+            return content->getWindowHandle();
+        return nullptr;
+    }
+
+    // Stop MTKView before the window is hidden or covered. Deleting the editor
+    // component on this turn is not safe: an Audio Unit remote view can still
+    // deliver a callback. The grave queue deletes the editor a few turns later.
+    // Pausing and hiding the metal views stops nextDrawable immediately.
+    void stopMetalDrawing()
+    {
+        pausePluginEditorDrawing(nativeView(), getName().toRawUTF8());
+    }
+
+    void syncMetalDrawing()
+    {
+        syncPluginEditorDrawing(nativeView(), getName().toRawUTF8(), isVisible(), isMinimised());
+    }
+
+    void visibilityChanged() override
+    {
+        juce::DocumentWindow::visibilityChanged();
+        syncMetalDrawing();
+        if (isVisible())
+            realignEditor();
+    }
+
+    void moved() override
+    {
+        juce::DocumentWindow::moved();
+        const float scale = displayScale();
+        if (scale > lastDisplayScale_ + 0.01f || scale < lastDisplayScale_ - 0.01f)
+        {
+            lastDisplayScale_ = scale;
+            realignEditor();
+        }
+    }
+
+    // The hosted NSView is placed from the editor's bounds. A screen change
+    // does not resize the component, so ask the attachment to place it again.
+    // A JUCE transform would scale the drawing away from the click.
+    void realignEditor()
+    {
+        auto* content = getContentComponent();
+        if (content == nullptr)
+            return;
+        if (content->isTransformed())
+            content->setTransform({});
+        const auto bounds = content->getBounds();
+        if (bounds.getWidth() < 1 || bounds.getHeight() < 1)
+            return;
+        content->setBounds(bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight() + 1);
+        content->setBounds(bounds);
+    }
+
+    float displayScale() const
+    {
+        const auto centre = getScreenBounds().getCentre().toFloat();
+        if (const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint(centre))
+            return static_cast<float>(screen->scale);
+        return 1.0f;
+    }
+
+    void timerCallback() override
+    {
+        syncMetalDrawing();
+    }
+
     void quiesce()
     {
+        stopMetalDrawing();
         if (auto* content = getContentComponent())
         {
             if (auto* timed = dynamic_cast<juce::Timer*>(content))
@@ -1039,6 +1121,7 @@ struct PluginRack::EditorWindow : public juce::DocumentWindow, private juce::Com
     int frameH_ = 0;
     bool fitting_ = false;
     bool usePluginSize_ = false;
+    float lastDisplayScale_ = 1.0f;
 };
 
 struct PluginRack::DeferredPluginRelease
@@ -1715,8 +1798,13 @@ void PluginRack::process(float* const* outputs,
         int waitNs = 0;
         if (serial || pool_ == nullptr || ! vst3ProcessOnAudioThread())
         {
+            // Chains that fit the period stay on this thread and do not sleep.
+            // The CPU window still needs this thread's time. addCoreNs is atomics only.
+            const auto coreBegan = steadyNs();
             for (int index = 0; index < count; ++index)
                 processJob(index);
+            if (count > 0)
+                addCoreNs(0, steadyNs() - coreBegan);
         }
         else if (pluginJobs > 0)
         {
@@ -2118,7 +2206,8 @@ void PluginRack::processOneChannel(LiveGraph& graph, int channel, float* output,
                 const int previous = gate->shownPercent.load(std::memory_order_relaxed);
                 const int shown = smoothCpuPercent(previous, instant);
                 gate->shownPercent.store(shown, std::memory_order_relaxed);
-                pluginPercentScratch_.fetch_add(shown, std::memory_order_relaxed);
+                // The Plugins meter is this block's own time, not the smoothed latch.
+                pluginPercentScratch_.fetch_add(instant, std::memory_order_relaxed);
                 const int ns = static_cast<int>(elapsed > static_cast<std::uint64_t>(2147483647) ? 2147483647 : elapsed);
                 int prior = slowestNs_.load(std::memory_order_relaxed);
                 while (ns > prior)
@@ -3270,6 +3359,15 @@ bool PluginRack::isEditorOpen(int channel, int slot) const
     return editors_[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] != nullptr;
 }
 
+bool PluginRack::hasOpenEditor() const noexcept
+{
+    for (const auto& row : editors_)
+        for (const auto& editor : row)
+            if (editor != nullptr)
+                return true;
+    return false;
+}
+
 void PluginRack::scheduleDeferredEditor(int channel, int slot)
 {
     if (! validSlot(channel, slot) || quitting_)
@@ -3401,11 +3499,17 @@ void PluginRack::openEditor(int channel, int slot)
             plugin->description.name.isNotEmpty() ? plugin->description.name : "Plugin",
             [this, alive](int editorChannel, int editorSlot)
             {
-                juce::MessageManager::callAsync([this, alive, editorChannel, editorSlot]
+                // Capture Option now. The async close runs after the click, and
+                // AppKit would otherwise close every window, including YouHost.
+                const bool option = juce::ModifierKeys::getCurrentModifiers().isAltDown();
+                juce::MessageManager::callAsync([this, alive, editorChannel, editorSlot, option]
                 {
                     if (! alive->load(std::memory_order_acquire))
                         return;
-                    closeEditor(editorChannel, editorSlot);
+                    if (option)
+                        closeEveryEditor();
+                    else
+                        closeEditor(editorChannel, editorSlot);
                 });
             },
             settings_,
@@ -3499,6 +3603,7 @@ void PluginRack::openEditor(int channel, int slot)
         if (commandKeys_ != nullptr)
             window->addKeyListener(commandKeys_);
         window->setVisible(true);
+        window->realignEditor();
         editors_[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = std::move(window);
     };
     // FabFilter (and other VST3 editors) must be created on the message
@@ -3521,10 +3626,22 @@ void PluginRack::openEditor(int channel, int slot)
         }
     }
     const auto editorBegan = steadyNs();
+    const auto pluginName = job->plugin != nullptr ? job->plugin->description.name : juce::String();
+    int editorIns = 0;
+    int editorOuts = 0;
     try
     {
         if (job->plugin != nullptr && job->plugin->instance != nullptr)
+        {
+            editorIns = job->plugin->instance->getMainBusNumInputChannels();
+            editorOuts = job->plugin->instance->getMainBusNumOutputChannels();
+            // Waves F6 (and other shells) can return a null view when this call
+            // is nested inside the click. createEditorAndMakeActive stays on
+            // the message thread. The audio thread does not wait.
             job->editor = job->plugin->instance->createEditorAndMakeActive();
+            if (job->editor == nullptr)
+                job->editor = job->plugin->instance->createEditorIfNeeded();
+        }
     }
     catch (...)
     {
@@ -3532,6 +3649,35 @@ void PluginRack::openEditor(int channel, int slot)
     }
     job->createMs = (steadyNs() - editorBegan) / 1000000ULL;
     job->finished.store(true, std::memory_order_release);
+    if (settings_ != nullptr)
+    {
+        juce::String line = "editor open \"" + pluginName + "\" " + juce::String(static_cast<int>(job->createMs))
+                            + " ms " + (job->editor != nullptr ? "ok" : "failed")
+                            + " buses " + juce::String(editorIns) + "/" + juce::String(editorOuts);
+        appendHostLog(*settings_, line);
+    }
+    static std::array<std::array<std::uint8_t, kSlotsPerChannel>, kMaxChannels> editorRetries {};
+    const bool canRetry = validSlot(channel, slot)
+                          && editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] == 0;
+    if (job->editor == nullptr && canRetry)
+    {
+        editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = 1;
+        if (settings_ != nullptr)
+            appendHostLog(*settings_, "editor open \"" + pluginName + "\" retrying on the next message-thread turn");
+        if (auto* messages = juce::MessageManager::getInstanceWithoutCreating())
+        {
+            auto alive = alive_;
+            messages->callAsync([this, alive, channel, slot]
+            {
+                if (! alive->load(std::memory_order_acquire) || quitting_)
+                    return;
+                openEditor(channel, slot);
+            });
+        }
+        return;
+    }
+    if (validSlot(channel, slot))
+        editorRetries[static_cast<std::size_t>(channel)][static_cast<std::size_t>(slot)] = 0;
     if (job->deliver)
         job->deliver();
 }
@@ -3561,9 +3707,39 @@ void PluginRack::closeEditor(int channel, int slot)
 
 void PluginRack::closeAllEditors()
 {
-    for (int channel = 0; channel < kMaxChannels; ++channel)
-        for (int slot = 0; slot < kSlotsPerChannel; ++slot)
-            closeEditor(channel, slot);
+    // Move every window out first and drop its close callback, so hiding one
+    // cannot re-enter this loop or ask YouHost to quit.
+    std::vector<std::unique_ptr<EditorWindow>> windows;
+    for (auto& row : editors_)
+    {
+        for (auto& editor : row)
+        {
+            if (editor == nullptr)
+                continue;
+            editor->onClose_ = nullptr;
+            windows.push_back(std::move(editor));
+        }
+    }
+    for (auto& window : windows)
+    {
+        if (window == nullptr)
+            continue;
+        window->setVisible(false);
+        bury(nullptr, std::move(window));
+    }
+}
+
+void PluginRack::closeEveryEditor()
+{
+    closeAllEditors();
+}
+
+void PluginRack::openEditorsOnChannel(int channel)
+{
+    if (channel < 0 || channel >= kMaxChannels)
+        return;
+    for (int slot = 0; slot < kSlotsPerChannel; ++slot)
+        openEditor(channel, slot);
 }
 
 ChannelSnapshot PluginRack::snapshot(int channel) const
