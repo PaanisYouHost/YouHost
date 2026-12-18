@@ -1,4 +1,5 @@
 #include "Takeover.h"
+#include "TakeoverText.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
@@ -263,7 +264,7 @@ struct Service : private juce::Timer
         auto dir = root().getChildFile("requests");
         dir.createDirectory();
         auto file = dir.getChildFile("req-" + juce::String(juce::Time::getMillisecondCounterHiRes()) + ".sh");
-        file.replaceWithText("#!/bin/sh\n" + juce::String(body) + "\nexit 0\n");
+        writeTakeoverTextFile(file, "#!/bin/sh\n" + juce::String::fromUTF8(body.c_str()) + "\nexit 0\n");
         file.setExecutePermission(true);
     }
 
@@ -456,7 +457,7 @@ struct Service : private juce::Timer
     {
         if (pfRulesPath.empty())
             return;
-        juce::File(pfRulesPath).replaceWithText(juce::String(takeoverPfRules(allowInternet, passInterfaces)));
+        writeTakeoverTextFile(juce::File(pfRulesPath), takeoverPfRules(allowInternet, passInterfaces));
     }
 
     void reloadPf() const
@@ -508,7 +509,7 @@ struct Service : private juce::Timer
         auto dir = root();
         dir.getChildFile("release").deleteFile();
         dir.getChildFile("requests").createDirectory();
-        dir.getChildFile("pid").replaceWithText(juce::String(static_cast<int>(::getpid())));
+        writeTakeoverTextFile(dir.getChildFile("pid"), juce::String(static_cast<int>(::getpid())));
         const auto nap = run("defaults read NSGlobalDomain NSAppSleepDisabled");
         saved.appNapWasDisabled = nap.find('1') != std::string::npos;
         saved.appNapKnown = true;
@@ -535,7 +536,7 @@ struct Service : private juce::Timer
 
         const auto script = takeoverAdminScript(input);
         auto scriptFile = dir.getChildFile("admin-apply.sh");
-        scriptFile.replaceWithText(juce::String(script));
+        writeTakeoverTextFile(scriptFile, script);
         scriptFile.setExecutePermission(true);
 
         int appleError = 0;
@@ -578,7 +579,7 @@ struct Service : private juce::Timer
         takeoverHideChrome(true);
         addSystemEntries();
         addWiredPorts();
-        dir.getChildFile("active").replaceWithText(options.keepApp);
+        writeTakeoverTextFile(dir.getChildFile("active"), options.keepApp);
         active_.store(true);
         startTimer(1000);
         takeoverShowStatusItem(options.statusTitle);
@@ -625,7 +626,7 @@ struct Service : private juce::Timer
         stopTimer();
         {
             std::lock_guard<std::mutex> lock(mutex);
-            root().getChildFile("release").replaceWithText("1");
+            writeTakeoverTextFile(root().getChildFile("release"), "1");
             takeoverRestoreDesktop(wallpapers);
             wallpapers.clear();
             takeoverHideChrome(false);
@@ -871,7 +872,7 @@ void restoreTakeoverIfAbandoned() noexcept
                                 .getChildFile("takeover");
         if (legacy.getChildFile("active").existsAsFile())
         {
-            legacy.getChildFile("release").replaceWithText("1");
+            writeTakeoverTextFile(legacy.getChildFile("release"), "1");
             const auto userRestore = legacy.getChildFile("user-restore.sh");
             if (userRestore.existsAsFile())
             {

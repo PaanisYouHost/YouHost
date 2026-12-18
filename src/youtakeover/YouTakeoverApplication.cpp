@@ -78,7 +78,7 @@ public:
         graphics.setFont(juce::Font(juce::FontOptions(28.0f).withStyle("Bold")));
         const auto version = juce::JUCEApplication::getInstance() != nullptr
                                  ? juce::JUCEApplication::getInstance()->getApplicationVersion()
-                                 : juce::String("1.0.1");
+                                 : juce::String("1.0.2");
         graphics.drawText("YouTakeover " + version, area.removeFromTop(36), juce::Justification::centredLeft, false);
         area.removeFromTop(8);
         graphics.setColour(youhost::theme::dim);
@@ -117,7 +117,7 @@ private:
             return;
         }
         power_.setEnabled(false);
-        note_ = "Waiting for the administrator password…";
+        note_ = juce::String(juce::CharPointer_UTF8("Waiting for the administrator password…"));
         repaint();
         youhost::TakeoverOptions options;
         options.keepApp = "YouTakeover";
@@ -130,7 +130,7 @@ private:
 
     juce::TextButton power_ { "ON" };
     juce::TextButton help_ { "Help" };
-    juce::TextButton allow_ { "Allow an app…" };
+    juce::TextButton allow_ { juce::String(juce::CharPointer_UTF8("Allow an app…")) };
     juce::String note_;
     std::unique_ptr<HelpWindow> helpWindow_;
 };
@@ -141,7 +141,12 @@ class YouTakeoverApplication::Window : public juce::DocumentWindow
 {
 public:
     Window()
-        : juce::DocumentWindow("YouTakeover 1.0.1", youhost::theme::background, juce::DocumentWindow::allButtons)
+        : juce::DocumentWindow("YouTakeover "
+                                  + (juce::JUCEApplication::getInstance() != nullptr
+                                         ? juce::JUCEApplication::getInstance()->getApplicationVersion()
+                                         : juce::String("1.0.2")),
+                              youhost::theme::background,
+                              juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
         setContentOwned(new MainContent(), true);
@@ -171,7 +176,7 @@ const juce::String YouTakeoverApplication::getApplicationVersion()
 #ifdef YOUTAKEOVER_VERSION
     return YOUTAKEOVER_VERSION;
 #else
-    return "1.0.1";
+    return "1.0.2";
 #endif
 }
 

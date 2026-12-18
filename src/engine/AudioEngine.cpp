@@ -38,6 +38,7 @@
 #if JUCE_MAC
  #include <CoreAudio/AudioHardware.h>
  #include <CoreFoundation/CoreFoundation.h>
+ #include <sys/mount.h>
 #endif
 
 namespace youhost
@@ -370,6 +371,7 @@ AudioEngine::AudioEngine(AppSettings& settings)
     });
     recorder_ = std::make_unique<Recorder>();
     recorder_->setDirtyHandler([this] { noteSessionEdit(); });
+    recorder_->setHostLog([this](const juce::String& line) { appendHostLog(settings_, line); });
     wavBitDepth_ = settings_.loadWavBitDepth();
     recorder_->setWavBitDepth(wavBitDepth_);
     preferredRate_ = settings_.loadPreferredSampleRate();
@@ -2345,6 +2347,12 @@ void AudioEngine::tryReopenWanted()
 
 bool AudioEngine::deviceNameListed(const juce::String& name)
 {
+    std::lock_guard<std::mutex> lock(deviceLock_);
+    return deviceNameListedLocked(name);
+}
+
+bool AudioEngine::deviceNameListedLocked(const juce::String& name)
+{
     if (name.isEmpty())
         return false;
 
@@ -3165,6 +3173,7 @@ juce::String AudioEngine::pressTransport(TransportPress press)
         for (int channel = 0; channel < kMaxChannels; ++channel)
             armed[static_cast<std::size_t>(channel)] = channelListen(channel) == ChannelListen::record;
         recorder_->replaceArmed(armed);
+        noteRecordingVolume();
         if (offlineTemplate_)
             recorder_->setDevice(preferredRate_ > 0.0 ? preferredRate_ : 48000.0, false);
         else if (deviceOpen_.load(std::memory_order_relaxed))
@@ -3287,6 +3296,11 @@ std::vector<ListedDevice> AudioEngine::connectedDevices()
     const auto now = juce::Time::getMillisecondCounter();
     if (! force && ! deviceInventory_.empty() && now - deviceInventoryMs_ < 1500u)
         return deviceInventory_;
+
+    // CoreAudioIODeviceType::scanForDevices is not safe beside
+    // AudioDeviceManager::initialise or setAudioDeviceSetup. Those hold
+    // deviceLock_. Waiting here keeps the two off the same HAL objects.
+    std::lock_guard<std::mutex> deviceGuard(deviceLock_);
 
     std::vector<ListedDevice> found;
     for (auto* type : deviceManager_.getAvailableDeviceTypes())
@@ -3524,6 +3538,17 @@ void AudioEngine::noteUserDeviceChange() noexcept
 
 void AudioEngine::pollStartupDeviceList()
 {
+    // The device thread already holds deviceLock_ inside startDeviceBody.
+    // Skipping this tick is safe: the timer calls again, and reconcile scans
+    // under the lock it owns.
+    std::unique_lock<std::mutex> guard(deviceLock_, std::try_to_lock);
+    if (! guard.owns_lock())
+        return;
+    pollStartupDeviceListLocked();
+}
+
+void AudioEngine::pollStartupDeviceListLocked()
+{
     if (! startupList_.pending || startupSavedName_.isEmpty())
         return;
     const auto now = juce::Time::getMillisecondCounter();
@@ -3531,12 +3556,59 @@ void AudioEngine::pollStartupDeviceList()
         return;
     startupListLastMs_ = now;
     inventoryForce_ = true;
-    const bool listed = deviceNameListed(startupSavedName_);
+    const bool listed = deviceNameListedLocked(startupSavedName_);
     if (! pollStartupList(startupList_, startupSavedName_.toStdString(), listed))
         return;
     startupDeviceNote_ = juce::String::fromUTF8(startupList_.notice.c_str());
     sessionMessage_ = startupDeviceNote_;
     appendHostLog(settings_, startupDeviceNote_);
+}
+
+namespace
+{
+
+bool sessionFolderIsExFat(const juce::File& folder)
+{
+#if JUCE_MAC
+    if (folder.getFullPathName().isEmpty())
+        return false;
+    struct statfs info {};
+    auto probe = [&info](const juce::File& file)
+    {
+        const auto path = file.getFullPathName();
+        return path.isNotEmpty() && ::statfs(path.toRawUTF8(), &info) == 0;
+    };
+    if (! probe(folder) && ! probe(folder.getParentDirectory()))
+        return false;
+    return std::strcmp(info.f_fstypename, "exfat") == 0;
+#else
+    juce::ignoreUnused(folder);
+    return false;
+#endif
+}
+
+} // namespace
+
+void AudioEngine::noteRecordingVolume()
+{
+    if (sessionFolder_.getFullPathName().isEmpty())
+    {
+        sessionOnExFat_ = false;
+        return;
+    }
+    const bool exfat = sessionFolderIsExFat(sessionFolder_);
+    sessionOnExFat_ = exfat;
+    if (! exfat || loggedExFatFolder_ == sessionFolder_)
+        return;
+    loggedExFatFolder_ = sessionFolder_;
+    appendHostLog(settings_, exFatRecordingWarning());
+}
+
+juce::String AudioEngine::recordingVolumeWarning() const
+{
+    if (! sessionOnExFat_)
+        return {};
+    return juce::String(exFatRecordingWarning());
 }
 
 void AudioEngine::reconcileStartupDevice()
@@ -3553,7 +3625,7 @@ void AudioEngine::reconcileStartupDevice()
         return;
     startupSavedName_ = saved;
     beginStartupListWatch(startupList_);
-    pollStartupDeviceList();
+    pollStartupDeviceListLocked();
 }
 
 void AudioEngine::transportLocate(std::int64_t sample)
@@ -3634,6 +3706,7 @@ void AudioEngine::resetToCleanSession()
     publishSessionChannelLimit();
     sessionFolder_ = juce::File();
     sessionOnInternalDisk_ = false;
+    sessionOnExFat_ = false;
     hasPreservedSession_ = false;
     preservedSession_ = {};
     sessionDirty_ = false;
@@ -3985,6 +4058,7 @@ bool AudioEngine::saveSessionToFolder(const juce::File& folder)
     const auto layout = sessionLayoutFor(folder.getFullPathName().toStdString());
     sessionFolder_ = juce::File(layout.folder);
     sessionFolder_.createDirectory();
+    noteRecordingVolume();
     juce::File(layout.audioFolder).createDirectory();
 
     const SessionData data = captureSessionData();
@@ -4033,6 +4107,7 @@ bool AudioEngine::loadSessionFrom(const juce::File& fileOrFolder)
     restoringSession_ = true;
     setBypassAll(false);
     sessionFolder_ = juce::File(layout.folder);
+    noteRecordingVolume();
     sessionPeak_ = data.peakMeter;
     sessionReferenceDb_ = data.rmsReferenceDb;
     setWavBitDepth(data.wavBitDepth, false);
@@ -4221,6 +4296,7 @@ bool AudioEngine::beginSessionCopy(const juce::File& folder)
             return;
         }
         sessionFolder_ = destination;
+        noteRecordingVolume();
         sessionDirty_ = false;
         dropoutHeaderWritten_ = false;
         lastBackupMs_ = 0;

@@ -58,8 +58,9 @@ struct TransportView
 };
 
 // Multitrack WAV recorder. The audio thread only pushes or pulls lock-free
-// rings. A disk thread owns the files, flushes the WAV header about once a
-// second, and lets JUCE switch the file to RF64 once it passes 4 GB.
+// rings. A normal-priority disk thread owns the files. On macOS each WAV is
+// preallocated in large chunks and flushed once, when recording stops. JUCE
+// switches the file to RF64 once it passes 4 GB.
 class Recorder : private juce::Thread
 {
 public:
@@ -72,6 +73,7 @@ public:
     void setAudioFolder(const juce::File& folder);
     void setDevice(double sampleRate, bool callbacksLive);
     void setDirtyHandler(std::function<void()> handler);
+    void setHostLog(std::function<void(const juce::String&)> handler);
 
     void processRecord(const float* const* inputs,
                        int numInputs,
@@ -141,10 +143,46 @@ private:
         std::array<std::vector<WavePeak>, kMaxChannels> channelPeaks;
     };
 
+    struct PreallocHandle
+    {
+        int fd = -1;
+        std::int64_t bytes = 0;
+        std::int64_t chunk = 0;
+
+        PreallocHandle() = default;
+        PreallocHandle(PreallocHandle&& other) noexcept
+            : fd(other.fd), bytes(other.bytes), chunk(other.chunk)
+        {
+            other.fd = -1;
+            other.bytes = 0;
+            other.chunk = 0;
+        }
+        PreallocHandle& operator=(PreallocHandle&& other) noexcept
+        {
+            if (this != &other)
+            {
+                close();
+                fd = other.fd;
+                bytes = other.bytes;
+                chunk = other.chunk;
+                other.fd = -1;
+                other.bytes = 0;
+                other.chunk = 0;
+            }
+            return *this;
+        }
+        PreallocHandle(const PreallocHandle&) = delete;
+        PreallocHandle& operator=(const PreallocHandle&) = delete;
+        ~PreallocHandle() { close(); }
+        void close() noexcept;
+    };
+
     struct OpenWriter
     {
         int channel = 0;
+        int bytesPerSample = 0;
         std::unique_ptr<juce::AudioFormatWriter> writer;
+        PreallocHandle prealloc;
     };
 
     struct OpenReader
@@ -158,6 +196,12 @@ private:
     bool drainOnce();
     bool fillOnce();
     void finishWriters();
+    void preallocateWriters(int bitsPerSample);
+    void growPreallocation(int samplesAboutToWrite);
+    void finalizeWriter(OpenWriter& open);
+    void noteRingPeak(int ready) noexcept;
+    void noteSlowest(std::atomic<std::int64_t>& slot, double startMs) noexcept;
+    void logRecorderHealth();
     void commitTake();
     void deleteEmptyTakeFiles();
     bool waitUntilIdle();
@@ -189,6 +233,7 @@ private:
     std::array<int, kMaxChannels> channelBucketCount_ {};
     juce::String status_;
     std::function<void()> dirty_;
+    std::function<void(const juce::String&)> hostLog_;
 
     std::array<std::uint8_t, kMaxChannels> recordMask_ {};
     std::array<juce::String, kMaxChannels> takeFiles_ {};
@@ -212,6 +257,9 @@ private:
     std::atomic<std::int64_t> contentEnd_ { 0 };
     std::atomic<std::int64_t> readerCursor_ { 0 };
     std::atomic<int> overflows_ { 0 };
+    std::atomic<int> ringPeakReady_ { 0 };
+    std::atomic<std::int64_t> slowestWriteUs_ { 0 };
+    std::atomic<std::int64_t> slowestFlushUs_ { 0 };
     std::atomic<std::uint64_t> callbackCount_ { 0 };
     // The audio thread sets this while Play is up or the crossfade still owns the rings.
     std::atomic<int> playbackRingHeld_ { 0 };
@@ -221,10 +269,14 @@ private:
     int peakBucketCount_ = 0;
     float peakBucketLow_ = 0.0f;
     float peakBucketHigh_ = 0.0f;
-    std::uint32_t lastFlushMs_ = 0;
     std::atomic<bool> writersOpen_ { false };
 
     juce::WaitableEvent drainDone_;
 };
+
+inline const char* exFatRecordingWarning() noexcept
+{
+    return "This recording drive is exFAT. Recording can click. Use APFS or the internal SSD.";
+}
 
 } // namespace youhost
