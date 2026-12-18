@@ -135,8 +135,17 @@ void copyDrawingEditorTitles(char* dest, int capacity) noexcept
     self = [super init];
     if (self != nil)
     {
+        // JUCE builds .mm as MRC. weakObjectsHashTable is autoreleased, and a
+        // direct ivar store does not retain. Without this retain the tables
+        // die at the next pool drain and applyMetalPause messages whatever
+        // reused the memory (OS_dispatch_group, NSTrackingArea).
+#if __has_feature(objc_arc)
         _pausedViews = [NSHashTable weakObjectsHashTable];
         _hiddenViews = [NSHashTable weakObjectsHashTable];
+#else
+        _pausedViews = (NSHashTable<NSView*>*) [[NSHashTable weakObjectsHashTable] retain];
+        _hiddenViews = (NSHashTable<NSView*>*) [[NSHashTable weakObjectsHashTable] retain];
+#endif
     }
     return self;
 }
@@ -145,7 +154,9 @@ void copyDrawingEditorTitles(char* dest, int capacity) noexcept
 {
 #if ! __has_feature(objc_arc)
     [_pausedViews release];
+    _pausedViews = nil;
     [_hiddenViews release];
+    _hiddenViews = nil;
     [super dealloc];
 #endif
 }
@@ -180,7 +191,7 @@ static YHMetalPauseRecord* pauseRecord(NSView* root)
 
 static void pauseTree(NSView* view, YHMetalPauseRecord* record)
 {
-    if (view == nil || record == nil)
+    if (view == nil || record == nil || record.pausedViews == nil || record.hiddenViews == nil)
         return;
     if ([view isKindOfClass:[MTKView class]])
     {
@@ -214,7 +225,7 @@ static void pauseTree(NSView* view, YHMetalPauseRecord* record)
 
 static void resumeTree(YHMetalPauseRecord* record)
 {
-    if (record == nil)
+    if (record == nil || record.pausedViews == nil || record.hiddenViews == nil)
         return;
     for (NSView* view in record.hiddenViews)
     {
@@ -264,24 +275,46 @@ static void applyMetalPause(NSView* root, const char* title, bool pause)
     [center addObserver:self selector:@selector(windowChanged:) name:NSWindowDidChangeOcclusionStateNotification object:window];
     [center addObserver:self selector:@selector(windowChanged:) name:NSWindowDidMiniaturizeNotification object:window];
     [center addObserver:self selector:@selector(windowChanged:) name:NSWindowDidDeminiaturizeNotification object:window];
+    [center addObserver:self selector:@selector(windowChanged:) name:NSWindowWillCloseNotification object:window];
 }
 
 - (void)windowChanged:(NSNotification*)note
 {
-    (void) note;
     NSView* view = self.view;
-    NSWindow* window = view != nil ? view.window : nil;
-    const bool minimised = window != nil && window.miniaturized;
-    const bool visible = window != nil && window.isVisible && ! minimised;
+    const char* title = self.title != nil ? self.title.UTF8String : nullptr;
+    if (view == nil)
+    {
+        setDrawingSlot(nullptr, title, false);
+        return;
+    }
+    if (note != nil && [[note name] isEqualToString:NSWindowWillCloseNotification])
+    {
+        [[NSNotificationCenter defaultCenter] removeObserver:self];
+        self.observed = nil;
+        applyMetalPause(view, title, true);
+        return;
+    }
+    NSWindow* window = view.window;
+    if (window == nil)
+    {
+        [[NSNotificationCenter defaultCenter] removeObserver:self];
+        self.observed = nil;
+        applyMetalPause(view, title, true);
+        return;
+    }
+    const bool minimised = window.miniaturized;
+    const bool visible = window.isVisible && ! minimised;
     const bool pause = youhost::editorMetalShouldPause(visible, minimised, windowIsOccluded(window));
-    applyMetalPause(view, self.title.UTF8String, pause);
+    applyMetalPause(view, title, pause);
 }
 
 - (void)dealloc
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _observed = nil;
 #if ! __has_feature(objc_arc)
     [_title release];
+    _title = nil;
     [super dealloc];
 #endif
 }

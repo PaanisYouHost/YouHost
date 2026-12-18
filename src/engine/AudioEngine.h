@@ -262,6 +262,7 @@ public:
     bool createInternalSession();
     juce::String sessionRecordProblem() const;
     bool sessionIsOnInternalDisk() const noexcept { return sessionOnInternalDisk_; }
+    juce::String recordingVolumeWarning() const;
     juce::File sessionFolder() const { return sessionFolder_; }
     juce::File defaultSessionParent() const;
     juce::String missingSessionParentNote() const;
@@ -345,6 +346,8 @@ private:
     void publishSessionChannelLimit();
     void reconcileStartupDevice();
     void pollStartupDeviceList();
+    void pollStartupDeviceListLocked();
+    void noteRecordingVolume();
     void noteUserDeviceChange() noexcept;
     RecordAttempt makeRecordAttempt();
     void logTransport(const juce::String& line);
@@ -398,6 +401,7 @@ private:
     void installDeviceListListener();
     void removeDeviceListListener();
     bool deviceNameListed(const juce::String& name);
+    bool deviceNameListedLocked(const juce::String& name);
     void omitRepeatedActivationCrashes();
     void notePluginTrace(int channel, int slot, const juce::String& phase, const juce::String& name, const juce::String& identifier, const juce::String& reason, const juce::String& format = {});
     void rememberSavedSetup(const juce::XmlElement* saved);
@@ -471,6 +475,8 @@ private:
     int sessionPage_ = 1;
     bool recordReady_ = false;
     bool sessionOnInternalDisk_ = false;
+    bool sessionOnExFat_ = false;
+    juce::File loggedExFatFolder_;
     juce::File sessionFolder_;
     juce::String sessionMessage_;
     bool sessionDirty_ = false;

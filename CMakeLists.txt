@@ -5,7 +5,7 @@ if(POLICY CMP0135)
 endif()
 
 project(YouHost
-    VERSION 1.0.25
+    VERSION 1.0.26
     DESCRIPTION "Live plugin host and multitrack recorder"
     LANGUAGES C CXX)
 
@@ -79,11 +79,11 @@ target_link_libraries(YouHost PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
-set(YOUTAKEOVER_VERSION 1.0.1)
+set(YOUTAKEOVER_VERSION 1.0.2)
 
 juce_add_gui_app(YouTakeover
-    VERSION 1.0.1
-    BUILD_VERSION 1.0.1
+    VERSION 1.0.2
+    BUILD_VERSION 1.0.2
     PRODUCT_NAME "YouTakeover"
     COMPANY_NAME "Ambient Audio"
     BUNDLE_ID fi.ambientaudio.youtakeover
@@ -136,6 +136,17 @@ if(APPLE)
         "-framework MetalKit"
         "-framework QuartzCore")
 endif()
+
+add_executable(YouHostAdminScriptCheck tests/admin_script_check.cpp)
+target_include_directories(YouHostAdminScriptCheck PRIVATE src)
+target_compile_features(YouHostAdminScriptCheck PRIVATE cxx_std_20)
+target_compile_definitions(YouHostAdminScriptCheck PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+target_link_libraries(YouHostAdminScriptCheck PRIVATE
+    juce::juce_core
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
 
 add_executable(YouHostTests tests/engine_tests.cpp)
 target_include_directories(YouHostTests PRIVATE src)

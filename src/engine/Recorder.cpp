@@ -4,6 +4,12 @@
 #include <cstring>
 #include <cmath>
 
+#if JUCE_MAC
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace youhost
 {
 namespace
@@ -22,7 +28,37 @@ void zeroRange(float* data, int count) noexcept
         std::memset(data, 0, sizeof(float) * static_cast<std::size_t>(count));
 }
 
+#if JUCE_MAC
+bool preallocateChunk(int fd, std::int64_t bytes) noexcept
+{
+    if (fd < 0 || bytes <= 0)
+        return false;
+    fstore_t store {};
+    store.fst_flags = F_ALLOCATECONTIG;
+    store.fst_posmode = F_PEOFPOSMODE;
+    store.fst_offset = 0;
+    store.fst_length = static_cast<off_t>(bytes);
+    if (::fcntl(fd, F_PREALLOCATE, &store) == -1)
+    {
+        store.fst_flags = F_ALLOCATEALL;
+        store.fst_bytesalloc = 0;
+        if (::fcntl(fd, F_PREALLOCATE, &store) == -1)
+            return false;
+    }
+    return true;
+}
+#endif
+
 } // namespace
+
+void Recorder::PreallocHandle::close() noexcept
+{
+#if JUCE_MAC
+    if (fd >= 0)
+        ::close(fd);
+#endif
+    fd = -1;
+}
 
 void Recorder::Ring::prepare(int size)
 {
@@ -46,7 +82,7 @@ Recorder::Recorder()
     for (auto& ring : playRings_)
         ring.prepare(kRingSamples);
     armed_.fill(true);
-    startThread(juce::Thread::Priority::high);
+    startThread(juce::Thread::Priority::normal);
 }
 
 Recorder::~Recorder()
@@ -181,6 +217,12 @@ void Recorder::setDirtyHandler(std::function<void()> handler)
     dirty_ = std::move(handler);
 }
 
+void Recorder::setHostLog(std::function<void(const juce::String&)> handler)
+{
+    const std::lock_guard<CheckedMutex> lock(stateLock_);
+    hostLog_ = std::move(handler);
+}
+
 void Recorder::markDirty()
 {
     if (dirty_ != nullptr)
@@ -293,6 +335,20 @@ void Recorder::processRecord(const float* const* inputs,
                 cursor += chunk;
             remaining -= chunk;
         }
+    }
+
+    if (queued > 0)
+    {
+        int peak = 0;
+        for (int channel = 0; channel < limit; ++channel)
+        {
+            if (recordMask_[static_cast<std::size_t>(channel)] == 0)
+                continue;
+            const auto* fifo = recordRings_[static_cast<std::size_t>(channel)].fifo.get();
+            if (fifo != nullptr)
+                peak = std::max(peak, fifo->getNumReady());
+        }
+        noteRingPeak(peak);
     }
 
     const auto clock = audioSamples_.fetch_add(numSamples, std::memory_order_relaxed) + numSamples;
@@ -582,10 +638,14 @@ juce::String Recorder::record(const std::int16_t* inputPacked, int packedCount, 
         for (auto& peaks : liveChannelPeaks_)
             peaks.clear();
     }
-    lastFlushMs_ = juce::Time::getMillisecondCounter();
     diskSamples_.store(0, std::memory_order_relaxed);
     audioSamples_.store(0, std::memory_order_relaxed);
     overflows_.store(0, std::memory_order_relaxed);
+    ringPeakReady_.store(0, std::memory_order_relaxed);
+    slowestWriteUs_.store(0, std::memory_order_relaxed);
+    slowestFlushUs_.store(0, std::memory_order_relaxed);
+    preallocateWriters(bits);
+    slowestWriteUs_.store(0, std::memory_order_relaxed);
     failed_.store(false, std::memory_order_relaxed);
     naturalEnd_.store(false, std::memory_order_relaxed);
     takeStart_.store(start, std::memory_order_relaxed);
@@ -603,11 +663,139 @@ juce::String Recorder::record(const std::int16_t* inputPacked, int packedCount, 
     return {};
 }
 
+void Recorder::noteRingPeak(int ready) noexcept
+{
+    auto previous = ringPeakReady_.load(std::memory_order_relaxed);
+    while (ready > previous
+           && ! ringPeakReady_.compare_exchange_weak(previous, ready, std::memory_order_relaxed))
+    {
+    }
+}
+
+void Recorder::noteSlowest(std::atomic<std::int64_t>& slot, double startMs) noexcept
+{
+    const auto elapsedUs = static_cast<std::int64_t>((juce::Time::getMillisecondCounterHiRes() - startMs) * 1000.0);
+    if (elapsedUs < 0)
+        return;
+    auto previous = slot.load(std::memory_order_relaxed);
+    while (elapsedUs > previous
+           && ! slot.compare_exchange_weak(previous, elapsedUs, std::memory_order_relaxed))
+    {
+    }
+}
+
+void Recorder::preallocateWriters(int bitsPerSample)
+{
+#if JUCE_MAC
+    const int bytesPerSample = std::max(1, bitsPerSample / 8);
+    const int channels = std::max(1, static_cast<int>(writers_.size()));
+    std::int64_t chunk = 64 * 1024 * 1024;
+    constexpr std::int64_t cap = std::int64_t { 2 } * 1024 * 1024 * 1024;
+    if (chunk * channels > cap)
+        chunk = std::max(std::int64_t { 8 * 1024 * 1024 }, cap / channels);
+
+    juce::File folder;
+    {
+        const std::lock_guard<CheckedMutex> lock(stateLock_);
+        folder = audioFolder_;
+    }
+    const auto freeBytes = folder.getBytesFreeOnVolume();
+    if (freeBytes > 0 && chunk * channels > freeBytes / 2)
+        chunk = std::max(std::int64_t { 8 * 1024 * 1024 }, (freeBytes / 2) / channels);
+
+    for (auto& open : writers_)
+    {
+        open.bytesPerSample = bytesPerSample;
+        open.prealloc.chunk = chunk;
+        if (open.channel < 0 || open.channel >= kMaxChannels)
+            continue;
+        const auto path = folder.getChildFile(takeFiles_[static_cast<std::size_t>(open.channel)]).getFullPathName();
+        const int fd = ::open(path.toRawUTF8(), O_RDWR);
+        if (fd < 0)
+            continue;
+        open.prealloc.fd = fd;
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        if (preallocateChunk(fd, chunk))
+            open.prealloc.bytes = chunk;
+        else
+            open.prealloc.chunk = 0;
+        noteSlowest(slowestWriteUs_, start);
+    }
+#else
+    for (auto& open : writers_)
+        open.bytesPerSample = std::max(1, bitsPerSample / 8);
+#endif
+}
+
+void Recorder::growPreallocation(int samplesAboutToWrite)
+{
+#if JUCE_MAC
+    const auto written = diskSamples_.load(std::memory_order_relaxed) + std::max(0, samplesAboutToWrite);
+    constexpr std::int64_t margin = 16 * 1024 * 1024;
+    for (auto& open : writers_)
+    {
+        if (open.prealloc.fd < 0 || open.bytesPerSample <= 0 || open.prealloc.chunk <= 0)
+            continue;
+        const auto need = 8192 + written * static_cast<std::int64_t>(open.bytesPerSample) + margin;
+        if (need <= open.prealloc.bytes)
+            continue;
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        if (preallocateChunk(open.prealloc.fd, open.prealloc.chunk))
+            open.prealloc.bytes += open.prealloc.chunk;
+        else
+            open.prealloc.chunk = 0;
+        noteSlowest(slowestWriteUs_, start);
+    }
+#else
+    juce::ignoreUnused(samplesAboutToWrite);
+#endif
+}
+
+void Recorder::finalizeWriter(OpenWriter& open)
+{
+    if (open.writer != nullptr)
+    {
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        open.writer->flush();
+        noteSlowest(slowestFlushUs_, start);
+        // Close JUCE's descriptor first so the WAV header and logical size are final.
+        open.writer.reset();
+    }
+#if JUCE_MAC
+    if (open.prealloc.fd >= 0)
+    {
+        struct stat st {};
+        if (::fstat(open.prealloc.fd, &st) == 0 && st.st_size > 0)
+            ::ftruncate(open.prealloc.fd, st.st_size);
+        open.prealloc.close();
+    }
+#endif
+}
+
+void Recorder::logRecorderHealth()
+{
+    std::function<void(const juce::String&)> log;
+    {
+        const std::lock_guard<CheckedMutex> lock(stateLock_);
+        log = hostLog_;
+    }
+    if (log == nullptr)
+        return;
+    const int peak = ringPeakReady_.load(std::memory_order_relaxed);
+    const int overflows = overflows_.load(std::memory_order_relaxed);
+    const auto writeUs = slowestWriteUs_.load(std::memory_order_relaxed);
+    const auto flushUs = slowestFlushUs_.load(std::memory_order_relaxed);
+    const int percent = kRingSamples > 0 ? (peak * 100) / kRingSamples : 0;
+    log("recorder health ring peak " + juce::String(peak) + "/" + juce::String(kRingSamples)
+        + " (" + juce::String(percent) + "%) overflows " + juce::String(overflows)
+        + " slowest write " + juce::String(writeUs / 1000.0, 1) + " ms"
+        + " slowest flush " + juce::String(flushUs / 1000.0, 1) + " ms");
+}
+
 void Recorder::finishWriters()
 {
     for (auto& open : writers_)
-        if (open.writer != nullptr)
-            open.writer->flush();
+        finalizeWriter(open);
     writers_.clear();
     writersOpen_.store(false, std::memory_order_release);
 }
@@ -726,6 +914,7 @@ void Recorder::stop()
             const std::lock_guard<CheckedMutex> lock(stateLock_);
             status_ = "The disk could not keep up. The take was saved up to the last flush.";
         }
+        logRecorderHealth();
     }
     else
     {
@@ -1172,30 +1361,23 @@ bool Recorder::drainOnce()
             peakBucketHigh_ = 0.0f;
         }
     }
+    growPreallocation(count);
     bool failed = false;
     for (auto& open : writers_)
     {
         if (open.writer == nullptr)
             continue;
         const float* channelData = pointers[static_cast<std::size_t>(open.channel)];
+        const auto start = juce::Time::getMillisecondCounterHiRes();
         if (! open.writer->writeFromFloatArrays(&channelData, 1, count))
             failed = true;
+        noteSlowest(slowestWriteUs_, start);
     }
 
     if (failed)
         failed_.store(true, std::memory_order_release);
 
     diskSamples_.fetch_add(count, std::memory_order_relaxed);
-
-    const auto now = juce::Time::getMillisecondCounter();
-    if (now - lastFlushMs_ >= 1000u)
-    {
-        for (auto& open : writers_)
-            if (open.writer != nullptr)
-                open.writer->flush();
-        lastFlushMs_ = now;
-    }
-
     return true;
 }
 

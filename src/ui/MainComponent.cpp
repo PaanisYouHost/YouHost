@@ -3379,6 +3379,8 @@ void MainComponent::paint(juce::Graphics& graphics)
         session = engine_.sessionName().toStdString();
     if (engine_.sessionIsOnInternalDisk())
         session += " disk";
+    if (engine_.recordingVolumeWarning().isNotEmpty())
+        session += " exFAT";
     const auto line = formatStatusLine(device, io, rate, engine_.wavBitDepthLabel().toStdString(),
                                        engine_.callbackCpuPercent(),
                                        session);
@@ -3422,13 +3424,18 @@ void MainComponent::paint(juce::Graphics& graphics)
     if (hint.isEmpty())
         hint = engine_.openError().isNotEmpty() ? engine_.openError() : juce::String();
     if (hint.isEmpty())
+        hint = engine_.recordingVolumeWarning();
+    if (hint.isEmpty())
         hint = engine_.rateWarning();
     if (hint.isEmpty() && page_ == 1)
         hint = "The channel number stays visible. Record blinks when armed. Play starts the take. Cmd+Space records immediately. T and R zoom the timeline. Live sound still passes through.";
     if (hint.isEmpty())
         hint = "The channel number stays visible. Drag a slot to move that plugin. Option-drag copies it. A drag is ignored while a plugin on that channel is still loading.";
 
-    graphics.setColour(engine_.openError().isNotEmpty() || engine_.rateWarning().isNotEmpty() ? theme::red : theme::fainter);
+    graphics.setColour(engine_.openError().isNotEmpty() || engine_.rateWarning().isNotEmpty()
+                               || engine_.recordingVolumeWarning().isNotEmpty()
+                           ? theme::red
+                           : theme::fainter);
     graphics.setFont(juce::Font(juce::FontOptions(12.0f)));
     auto hintBounds = hintArea_;
     hintBounds.removeFromLeft(148);

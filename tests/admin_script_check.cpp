@@ -1,11 +1,54 @@
 #include "engine/Takeover.h"
+#include "engine/TakeoverText.h"
 
-#include <fstream>
 #include <iostream>
 #include <string>
 
-// Writes the administrator script the app writes, using a path that contains
-// a space, then prints any embedded shell scripts so CI can run bash -n.
+// Writes admin-apply.sh with the same JUCE helper the app uses, then rejects
+// any CR byte and runs /bin/bash -n on the script and its nested shells.
+
+namespace
+{
+
+bool bashSyntax(const juce::File& file)
+{
+    juce::ChildProcess bash;
+    juce::StringArray args;
+    args.add("/bin/bash");
+    args.add("-n");
+    args.add(file.getFullPathName());
+    if (! bash.start(args))
+    {
+        std::cerr << "could not start /bin/bash -n " << file.getFullPathName() << "\n";
+        return false;
+    }
+    if (! bash.waitForProcessToFinish(10000))
+    {
+        std::cerr << "/bin/bash -n timed out for " << file.getFullPathName() << "\n";
+        return false;
+    }
+    const auto output = bash.readAllProcessOutput();
+    if (bash.getExitCode() != 0)
+    {
+        std::cerr << "/bin/bash -n failed for " << file.getFullPathName() << "\n" << output << "\n";
+        return false;
+    }
+    return true;
+}
+
+bool fileHasCr(const juce::File& file)
+{
+    juce::MemoryBlock bytes;
+    if (! file.loadFileAsData(bytes))
+        return true;
+    const auto* data = static_cast<const unsigned char*>(bytes.getData());
+    for (size_t index = 0; index < bytes.getSize(); ++index)
+        if (data[index] == '\r')
+            return true;
+    return false;
+}
+
+} // namespace
 
 int main(int argc, char** argv)
 {
@@ -40,14 +83,24 @@ int main(int argc, char** argv)
     input.daemonPlists.push_back("/Library/LaunchDaemons/com.example.Helper.plist");
 
     const auto script = youhost::takeoverAdminScript(input);
+    const auto scriptFile = juce::File(juce::String::fromUTF8(argv[1]));
+    if (! youhost::writeTakeoverTextFile(scriptFile, script))
     {
-        std::ofstream out(argv[1], std::ios::binary);
-        if (! out)
-            return 3;
-        out << script;
+        std::cerr << "writeTakeoverTextFile failed\n";
+        return 3;
     }
+    if (fileHasCr(scriptFile))
+    {
+        std::cerr << "CR byte in " << argv[1] << "\n";
+        return 6;
+    }
+    if (! bashSyntax(scriptFile))
+        return 7;
 
-    const std::string text = script;
+    juce::MemoryBlock bytes;
+    if (! scriptFile.loadFileAsData(bytes))
+        return 3;
+    const std::string text(static_cast<const char*>(bytes.getData()), bytes.getSize());
     std::size_t search = 0;
     int part = 0;
     while (true)
@@ -63,10 +116,16 @@ int main(int argc, char** argv)
         if (chunk.rfind("#!/bin/bash", 0) == 0)
         {
             const auto path = std::string(argv[1]) + ".part" + std::to_string(part++) + ".sh";
-            std::ofstream nested(path, std::ios::binary);
-            if (! nested)
+            const auto nested = juce::File(juce::String::fromUTF8(path.c_str()));
+            if (! youhost::writeTakeoverTextFile(nested, chunk + "\n"))
                 return 5;
-            nested << chunk << "\n";
+            if (fileHasCr(nested))
+            {
+                std::cerr << "CR byte in " << path << "\n";
+                return 6;
+            }
+            if (! bashSyntax(nested))
+                return 7;
             std::cout << path << "\n";
         }
         search = end + 5;
